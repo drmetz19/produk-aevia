@@ -19,6 +19,7 @@
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 2026-12-06 | **Form Cepat: foto langsung atau QR unggah dari HP** (permintaan Dokter). Admin memilih salah satu saat mendaftarkan pasien: (1) unggah hingga 10 foto wajah langsung di form (dikompres otomatis), atau (2) QR yang dibuat otomatis, discan dari HP/tablet skin analyzer, lalu foto masuk ke pendaftaran itu tanpa login. QR juga bisa dibuat dari kartu pendaftar yang sudah ada. Tautan berlaku 2 jam, hanya hash token yang disimpan, unggah publik dibatasi per IP, nama pasien disingkat di halaman HP. Migrasi `0022_upload_links` (tabel `quick_upload_links`). Tes 14/14 tugas lulus; diuji lokal ujung ke ujung. **Menunggu izin Dokter:** jalankan migrasi 0022 di Neon + deploy Worker. |
 | 2026-12-06 | Hasil analisa tahap 1 (zoom, anotasi, keterangan, catatan, template rekomendasi, seri 10 foto, kompres otomatis). Migrasi 0021 diterapkan ke Neon; Worker tahap 1 live di api.aevia.biz.id. |
 | 2026-12-06 | Keputusan awal: Cloudflare D1, tanpa Neon. Fondasi D1 dibangun (commit 9e2aedc). |
 | 2026-12-06 | **Keputusan diubah: semua database di Neon.** Alasan: kliniksistem, beauty-code-tracker, workspacedrmetz, dan qilens ternyata sudah di Neon; AEVIA sendiri Postgres. Fondasi D1 dihapus dari kode (tetap ada di riwayat git, commit 9e2aedc). PRD ini dibuat. |

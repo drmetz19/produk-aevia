@@ -182,4 +182,43 @@ describe("cabang & Form Cepat", () => {
     expect((await app.inject({ method: "GET", url: "/v1/staff/recommendation-templates", headers: { authorization: `Bearer ${lumina}` } })).json().is_default).toBe(true);
     expect((await app.inject({ method: "PATCH", url: `/v1/staff/quick-registration-files/${ids[0]}`, headers: { authorization: `Bearer ${lumina}` }, payload: { caption: "x" } })).statusCode).toBe(404);
   });
+
+  it("QR unggah dari HP: tautan per pendaftaran, unggah tanpa login, nama disingkat, kedaluwarsa 2 jam, klinik lain tertutup", async () => {
+    const adm = await staff("admin@drmetz.test");
+    const h = { authorization: `Bearer ${adm}` };
+    const reg = (await app.inject({ method: "POST", url: "/v1/staff/quick-registrations", headers: h, payload: { branch: "cibadak", name: "Rina Ayu Lestari", phone: "0813 4444 5555" } })).json();
+    // tanpa login tidak bisa membuat tautan; klinik lain tidak menemukan pendaftaran ini
+    expect((await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/upload-link` })).statusCode).toBe(401);
+    const lumina = await staff("admin@demo-partner.test");
+    expect((await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/upload-link`, headers: { authorization: `Bearer ${lumina}` } })).statusCode).toBe(404);
+    const link = await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/upload-link`, headers: h });
+    expect(link.statusCode, link.body).toBe(201);
+    const { token, expires_at } = link.json();
+    expect(new Date(expires_at).getTime() - clock.getTime()).toBe(120 * 60_000);
+    // token disimpan sebagai hash, bukan mentah
+    const raw = await db.db.execute(sql`select token_hash from quick_upload_links where registration_id = ${reg.id}`);
+    const rows = (raw as unknown as { rows?: { token_hash: string }[] }).rows ?? (raw as unknown as { token_hash: string }[]);
+    expect(rows[0]!.token_hash).not.toBe(token);
+    const info = await app.inject({ method: "GET", url: `/v1/upload-links/${token}` });
+    expect(info.statusCode).toBe(200);
+    expect(info.json()).toMatchObject({ patient: "Rina A. L.", branch_name: "DrMetz Cibadak", ticket: reg.ticket, files_count: 0, max_files: 10 });
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
+    const up = await app.inject({ method: "POST", url: `/v1/upload-links/${token}/files`, headers: { "content-type": "image/png" }, payload: png });
+    expect(up.statusCode, up.body).toBe(201);
+    expect(up.json()).toEqual({ files_count: 1, max_files: 10 });
+    expect((await app.inject({ method: "POST", url: `/v1/upload-links/${token}/files`, headers: { "content-type": "image/png" }, payload: Buffer.from("<svg/>") })).statusCode).toBe(415);
+    // berkas tampil di kartu pendaftaran staf
+    const list = (await app.inject({ method: "GET", url: "/v1/staff/quick-registrations?branch=cibadak", headers: h })).json();
+    expect(list.items.find((r: { id: string }) => r.id === reg.id).files).toHaveLength(1);
+    // token salah → 404; lewat 2 jam → 410
+    expect((await app.inject({ method: "GET", url: `/v1/upload-links/${"x".repeat(32)}` })).statusCode).toBe(404);
+    const t0 = clock.getTime();
+    clock.setTime(t0 + 121 * 60_000);
+    try {
+      expect((await app.inject({ method: "GET", url: `/v1/upload-links/${token}` })).statusCode).toBe(410);
+      expect((await app.inject({ method: "POST", url: `/v1/upload-links/${token}/files`, headers: { "content-type": "image/png" }, payload: png })).statusCode).toBe(410);
+    } finally {
+      clock.setTime(t0);
+    }
+  });
 });

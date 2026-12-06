@@ -292,3 +292,18 @@ export async function saveRecommendationTemplates(_p: SettingsState, fd: FormDat
   const r = await call("PUT", "/v1/staff/recommendation-templates", { items });
   return done(r, "Template rekomendasi tersimpan.", "/pengaturan/rekomendasi");
 }
+
+/** Form Cepat admin (dipanggil langsung dari komponen klien agar foto bisa diunggah sesudahnya). */
+export async function createQuickIntake(input: { branch: string; name: string; phone: string; complaint: string }): Promise<{ id?: string; ticket?: string; name?: string; error?: string; problems?: string[] }> {
+  const r = await call("POST", "/v1/staff/quick-registrations", { branch: input.branch, name: input.name.trim(), phone: input.phone.trim(), ...(input.complaint.trim() ? { complaint: input.complaint.trim() } : {}) });
+  if (!r.ok) return { error: r.error, problems: r.problems };
+  revalidatePath("/beranda");
+  return { id: String(r.data.id), ticket: String(r.data.ticket ?? ""), name: String(r.data.name ?? "") };
+}
+
+/** Tautan/QR unggah dari HP untuk satu pendaftaran (berlaku 2 jam). */
+export async function createUploadLink(id: string): Promise<{ token?: string; expires_at?: string; error?: string }> {
+  const r = await call("POST", `/v1/staff/quick-registrations/${encodeURIComponent(id)}/upload-link`);
+  if (!r.ok) return { error: r.error };
+  return { token: String(r.data.token), expires_at: String(r.data.expires_at) };
+}

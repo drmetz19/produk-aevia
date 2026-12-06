@@ -181,3 +181,19 @@ export const quickRegistrationUpdateSchema = z
 
 /** Nomor tiket pendek yang mudah disebut di telepon/WA (dari id). */
 export const quickTicket = (id: string) => `FC-${id.replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+
+/** Tautan/QR unggah hasil analisa dari HP (tanpa login), terikat ke satu pendaftaran, berlaku singkat. */
+export const UPLOAD_LINK_TTL_MINUTES = 120;
+export const uploadLinkSchema = z.object({ token: z.string(), expires_at: z.string() });
+export type UploadLink = z.infer<typeof uploadLinkSchema>;
+export const publicUploadInfoSchema = z.object({
+  clinic_name: z.string(),
+  branch_name: z.string(),
+  patient: z.string(),
+  ticket: z.string(),
+  files_count: z.number().int(),
+  max_files: z.number().int(),
+  expires_at: z.string(),
+});
+export type PublicUploadInfo = z.infer<typeof publicUploadInfoSchema>;
+export const publicUploadReceiptSchema = z.object({ files_count: z.number().int(), max_files: z.number().int() });

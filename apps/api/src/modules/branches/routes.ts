@@ -5,6 +5,9 @@ import {
   QUICK_FILE_TYPES,
   errorSchema,
   quickFileSchema,
+  publicUploadInfoSchema,
+  publicUploadReceiptSchema,
+  uploadLinkSchema,
   quickFileUpdateSchema,
   recommendationTemplatesSchema,
   recommendationTemplatesViewSchema,
@@ -27,6 +30,7 @@ import * as svc from "./service";
 const slugParam = z.object({ slug: z.string().min(1).max(64) });
 const idParam = z.object({ id: z.uuid() });
 const fileParam = z.object({ fileId: z.uuid() });
+const tokenParam = z.object({ token: z.string().min(20).max(64) });
 
 /** Cabang klinik + Form Cepat. Publik: daftar cabang & kirim pendaftaran. Staf: daftar & ubah status. */
 export const branchRoutes: RoutePlugin<{ ctx: AuthCtx; storage: StorageProvider }> = async (app, { ctx, storage }) => {
@@ -79,6 +83,36 @@ export const branchRoutes: RoutePlugin<{ ctx: AuthCtx; storage: StorageProvider 
     async (req, reply) => {
       if (!(req.body instanceof Uint8Array)) throw new AuthError(415, "unsupported_type", "Kirim berkas sebagai isi permintaan dengan content-type gambar atau PDF.");
       return reply.code(201).send(await svc.attachQuickFile({ ...sc(req), storage }, req.params.id, req.body));
+    },
+  );
+  // Tautan/QR unggah dari HP: staf membuat tautan; siapa pun yang memegang tautan (mis. tablet analyzer) bisa mengunggah sampai kedaluwarsa.
+  const upLimiter = new TokenBucketLimiter({ capacity: 30, perSecond: 1 / 10 });
+  app.post(
+    "/v1/staff/quick-registrations/:id/upload-link",
+    { schema: { tags: ["cabang"], summary: "Buat tautan/QR unggah hasil analisa dari HP (berlaku 2 jam).", params: idParam, response: { 201: uploadLinkSchema, 404: errorSchema } }, preHandler: guard },
+    async (req, reply) => reply.code(201).send(await svc.createUploadLink({ ...sc(req), secret: ctx.secret }, req.params.id)),
+  );
+  app.get(
+    "/v1/upload-links/:token",
+    { schema: { tags: ["cabang"], summary: "Info tautan unggah (publik, tanpa login).", params: tokenParam, response: { 200: publicUploadInfoSchema, 404: errorSchema, 410: errorSchema } } },
+    async (req, reply) => {
+      reply.header("cache-control", "no-store");
+      return svc.uploadLinkInfo(ctx.db, ctx.secret, req.params.token, ctx.now());
+    },
+  );
+  app.post(
+    "/v1/upload-links/:token/files",
+    { schema: { tags: ["cabang"], summary: "Unggah satu berkas lewat tautan (publik, tanpa login).", params: tokenParam, response: { 201: publicUploadReceiptSchema, 404: errorSchema, 410: errorSchema } }, bodyLimit: MAX_QUICK_FILE_BYTES + 1024 },
+    async (req, reply) => {
+      const fwd = req.headers["x-aevia-client-ip"];
+      const ip = (typeof fwd === "string" && fwd.length <= 64 ? fwd.split(",")[0]!.trim() : "") || req.ip;
+      const lim = upLimiter.take(`${ip}:upload`, ctx.now().getTime());
+      if (!lim.ok) {
+        reply.header("retry-after", String(lim.retryAfterSeconds));
+        throw new AuthError(429, "too_many_requests", "Terlalu banyak unggahan dari perangkat ini. Coba lagi sebentar lagi.");
+      }
+      if (!(req.body instanceof Uint8Array)) throw new AuthError(415, "unsupported_type", "Kirim berkas sebagai isi permintaan dengan content-type gambar atau PDF.");
+      return reply.code(201).send(await svc.uploadViaLink(ctx.db, ctx.secret, storage, req.params.token, req.body, ctx.now()));
     },
   );
   app.get(

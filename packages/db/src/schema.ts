@@ -531,6 +531,17 @@ export const quickRegistrations = pgTable("quick_registrations", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Tautan/QR unggah dari HP tanpa login (hanya hash token). Tanpa RLS tenant: dibaca API sebagai pemilik, seperti password_tokens. */
+export const quickUploadLinks = pgTable("quick_upload_links", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clinicId: uuid("clinic_id").notNull().references(() => clinics.id, { onDelete: "cascade" }),
+  registrationId: uuid("registration_id").notNull().references(() => quickRegistrations.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  createdBy: uuid("created_by").notNull().references(() => staff.id),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Berkas hasil analisa kulit (gambar/PDF) yang ditempel admin ke pendaftaran Form Cepat. Isi berkas di R2 (key per klinik). */
 export const quickRegistrationFiles = pgTable("quick_registration_files", {
   id: uuid("id").primaryKey().defaultRandom(),

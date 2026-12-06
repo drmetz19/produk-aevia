@@ -74,6 +74,8 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [x] Hasil analisa tahap 1 (staf & dokter): kompres otomatis di browser (sisi terpanjang 2048 px, WebP), seri maks 10 foto/sesi, zoom 1–8× + geser, anotasi titik/area + tingkat, keterangan per foto, catatan dokter + rekomendasi (template per klinik di Pengaturan → Rekomendasi). Migrasi 0021 sudah di Neon
 - [x] Worker API versi tahap 1 sudah live di produksi (izin Dokter 2026-12-06, versi baadf92c)
 - [ ] Hasil analisa tahap 2: before–after (slider & berdampingan) antar tanggal
+- [x] Form Cepat: unggah ≤ 10 foto wajah langsung di form, atau QR otomatis untuk unggah dari HP/tablet tanpa login (berlaku 2 jam); tombol "QR unggah dari HP" juga di kartu pendaftar
+- [ ] Terapkan migrasi `0022_upload_links` ke Neon + deploy Worker (butuh izin Dokter)
 - [ ] Tahap 3: pasien melihat hasil analisanya sendiri di member area (permintaan Dokter 2026-12-06)
 - [ ] Logo masing-masing klinik tampil di console & tampilan hasil analisa, berdampingan dengan "program by AEVIA"
 - [ ] Hapus pendaftaran uji "Uji Sistem AEVIA" (Cibadak) bersama akun uji sebelum go-live

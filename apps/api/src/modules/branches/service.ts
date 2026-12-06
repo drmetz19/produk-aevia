@@ -1,8 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 import {
   DEFAULT_RECOMMENDATIONS,
+  UPLOAD_LINK_TTL_MINUTES,
+  type PublicUploadInfo,
+  type UploadLink,
   MAX_QUICK_FILES,
   MAX_QUICK_FILE_BYTES,
   QUICK_FILE_TYPES,
@@ -19,7 +22,7 @@ import {
   type quickRegistrationUpdateSchema,
   type Annotation,
 } from "@aevia/core";
-import { clinicBranches, clinicRecommendationTemplates, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrationFiles, quickRegistrations, writeAudit, type Db, type Tx } from "@aevia/db";
+import { clinicBranches, clinicRecommendationTemplates, clinics, quickUploadLinks, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrationFiles, quickRegistrations, writeAudit, type Db, type Tx } from "@aevia/db";
 import type { StorageProvider } from "../../storage";
 import { AuthError } from "../auth/otp";
 
@@ -338,3 +341,52 @@ export async function saveRecommendationTemplates(c: StaffCtx, items: string[]) 
 }
 
 export const serviceLabel = (s: keyof typeof QUICK_SERVICE_LABELS) => QUICK_SERVICE_LABELS[s];
+
+// ---- Tautan/QR unggah dari HP (tanpa login) ----
+const linkHash = (secret: Uint8Array, token: string) => createHmac("sha256", secret).update(`uplink:${token}`).digest("hex");
+const LINK_INVALID = () => new AuthError(404, "upload_link_invalid", "Tautan unggah ini tidak dikenal. Minta QR baru ke admin klinik.");
+const LINK_EXPIRED = () => new AuthError(410, "upload_link_expired", "Tautan unggah ini sudah kedaluwarsa. Minta QR baru ke admin klinik.");
+
+/** Buat tautan unggah untuk satu pendaftaran (berlaku UPLOAD_LINK_TTL_MINUTES menit). Token mentah hanya dikembalikan sekali. */
+export async function createUploadLink(c: StaffCtx & { secret: Uint8Array }, id: string): Promise<UploadLink> {
+  await c.db.withTenant(c.clinicId, async (tx) => {
+    const [reg] = await tx.select({ id: quickRegistrations.id }).from(quickRegistrations).where(eq(quickRegistrations.id, id));
+    if (!reg) throw REG_NOT_FOUND();
+    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.upload_link", after: { ttl_minutes: UPLOAD_LINK_TTL_MINUTES }, at: c.now });
+  });
+  const token = randomBytes(24).toString("base64url");
+  const expiresAt = new Date(c.now.getTime() + UPLOAD_LINK_TTL_MINUTES * 60_000);
+  await c.db.db.insert(quickUploadLinks).values({ clinicId: c.clinicId, registrationId: id, tokenHash: linkHash(c.secret, token), createdBy: c.staffId, expiresAt, createdAt: c.now });
+  return { token, expires_at: expiresAt.toISOString() };
+}
+
+async function resolveLink(db: Db, secret: Uint8Array, token: string, now: Date) {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) throw LINK_INVALID();
+  const [l] = await db.db.select().from(quickUploadLinks).where(eq(quickUploadLinks.tokenHash, linkHash(secret, token)));
+  if (!l) throw LINK_INVALID();
+  if (l.expiresAt.getTime() <= now.getTime()) throw LINK_EXPIRED();
+  return l;
+}
+
+/** Info singkat untuk halaman unggah publik: nama pasien disingkat (privasi), cabang, jumlah berkas. */
+export async function uploadLinkInfo(db: Db, secret: Uint8Array, token: string, now: Date): Promise<PublicUploadInfo> {
+  const l = await resolveLink(db, secret, token, now);
+  const [clinic] = await db.db.select({ name: clinics.name }).from(clinics).where(eq(clinics.id, l.clinicId));
+  return db.withTenant(l.clinicId, async (tx) => {
+    const [reg] = await tx.select().from(quickRegistrations).where(eq(quickRegistrations.id, l.registrationId));
+    if (!reg) throw LINK_INVALID();
+    const [b] = await tx.select({ name: clinicBranches.name }).from(clinicBranches).where(eq(clinicBranches.id, reg.branchId));
+    const [n] = await tx.select({ n: sql<number>`count(*)::int` }).from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, reg.id));
+    const parts = reg.name.trim().split(/\s+/);
+    const patient = parts.length > 1 ? `${parts[0]} ${parts.slice(1).map((p) => `${p[0]}.`).join(" ")}` : parts[0]!;
+    return { clinic_name: clinic?.name ?? "Klinik", branch_name: b?.name ?? "", patient, ticket: quickTicket(reg.id), files_count: n?.n ?? 0, max_files: MAX_QUICK_FILES, expires_at: l.expiresAt.toISOString() };
+  });
+}
+
+/** Unggah satu berkas lewat tautan: dicatat atas nama staf pembuat tautan. */
+export async function uploadViaLink(db: Db, secret: Uint8Array, storage: StorageProvider, token: string, data: Uint8Array, now: Date) {
+  const l = await resolveLink(db, secret, token, now);
+  await attachQuickFile({ db, clinicId: l.clinicId, staffId: l.createdBy, now, storage }, l.registrationId, data);
+  const [n] = await db.withTenant(l.clinicId, (tx) => tx.select({ n: sql<number>`count(*)::int` }).from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, l.registrationId)));
+  return { files_count: n?.n ?? 0, max_files: MAX_QUICK_FILES };
+}

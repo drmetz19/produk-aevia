@@ -1,16 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { FileText, MessageSquareText, Paperclip, Plus, Trash2, X } from "lucide-react";
+import { FileText, MessageSquareText, Paperclip, Plus, QrCode, Trash2, X } from "lucide-react";
 import { MAX_QUICK_FILES, type StaffQuickRegistration } from "@aevia/core";
 import { ActionForm, Submit } from "@/components/Ui";
 import { removeQuickFile, saveAnalysis } from "@/app/(app)/pengaturan/actions";
 import { AnalysisUploader } from "./AnalysisUploader";
 import { AnalysisViewer } from "./AnalysisViewer";
+import { UploadQr } from "./UploadQr";
 
 /** Kotak "Hasil analisa kulit" di kartu pendaftar: seri foto, penampil zoom/anotasi, catatan & rekomendasi. */
 export function AnalysisSection({ r, templates }: { r: StaffQuickRegistration; templates: string[] }) {
   const [open, setOpen] = useState<number | null>(null);
+  const [qr, setQr] = useState(false);
   const [recs, setRecs] = useState<string[]>(r.recommendations);
   const [custom, setCustom] = useState("");
   const options = Array.from(new Set([...templates, ...r.recommendations]));
@@ -58,9 +60,15 @@ export function AnalysisSection({ r, templates }: { r: StaffQuickRegistration; t
         </ul>
       )}
 
-      <div className="mt-3">
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <AnalysisUploader regId={r.id} remaining={MAX_QUICK_FILES - r.files.length} />
+        {r.files.length < MAX_QUICK_FILES && (
+          <button type="button" onClick={() => setQr((v) => !v)} aria-expanded={qr} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-line bg-white px-4 text-[13px] font-semibold text-navy hover:bg-sand">
+            <QrCode size={15} aria-hidden="true" /> {qr ? "Tutup QR" : "QR unggah dari HP"}
+          </button>
+        )}
       </div>
+      {qr && <div className="mt-3"><UploadQr regId={r.id} tone="card" /></div>}
 
       {/* catatan & rekomendasi */}
       <ActionForm action={saveAnalysis} className="mt-4 space-y-3 border-t border-line pt-4">

@@ -15,7 +15,8 @@ import { fmtDate, requireStaff, staffFetch } from "@/lib/api";
 import { ActionForm, Submit } from "@/components/Ui";
 import { CopyLink } from "@/components/CopyLink";
 import { inputCls, labelCls, primaryCls } from "@/lib/ui-classes";
-import { staffQuickIntake, updateQuickRegistration } from "../pengaturan/actions";
+import { updateQuickRegistration } from "../pengaturan/actions";
+import { QuickIntakeForm } from "@/components/analisa/QuickIntakeForm";
 import { AnalysisSection } from "@/components/analisa/AnalysisSection";
 
 /** Alamat web pasien (Form Cepat publik). Diatur per lingkungan; bawaan = domain AEVIA. */
@@ -139,34 +140,13 @@ export default async function Pendaftaran({ searchParams }: Props) {
             <span className="grid size-10 place-items-center rounded-full bg-sand text-copper-ink"><UserPlus size={18} aria-hidden="true" /></span>
             <div>
               <h2 id="daftar-cepat" className="text-[18px] font-semibold text-navy">Daftarkan pasien</h2>
-              <p className="text-[13px] text-slate">Diisi admin di meja depan · cukup 4 isian</p>
+              <p className="text-[13px] text-slate">Diisi admin di meja depan · 4 isian + foto wajah atau QR</p>
             </div>
           </div>
-          <ActionForm action={staffQuickIntake} className="mt-5 space-y-4">
-            <>
-              <div>
-                <label htmlFor="qi-branch" className={labelCls}>Cabang</label>
-                <select id="qi-branch" name="branch" required defaultValue={q.cabang ?? data.summary.find((b) => b.kind === "offline")?.branch_slug} className={`${inputCls} mt-1`}>
-                  {data.summary.map((b) => <option key={b.branch_slug} value={b.branch_slug}>{b.branch_name}</option>)}
-                </select>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="qi-name" className={labelCls}>Nama</label>
-                  <input id="qi-name" name="name" required minLength={2} maxLength={120} autoComplete="off" placeholder="Nama pasien" className={`${inputCls} mt-1`} />
-                </div>
-                <div>
-                  <label htmlFor="qi-phone" className={labelCls}>No. WhatsApp</label>
-                  <input id="qi-phone" name="phone" required inputMode="tel" autoComplete="off" placeholder="0812…" className={`${inputCls} mt-1`} />
-                </div>
-              </div>
-              <div>
-                <label htmlFor="qi-complaint" className={labelCls}>Keluhan</label>
-                <textarea id="qi-complaint" name="complaint" rows={3} maxLength={1000} placeholder="Mis. flek di pipi, kulit kusam" className={`${inputCls} mt-1`} />
-              </div>
-              <Submit className={`${primaryCls} w-full`}>Simpan pendaftaran</Submit>
-            </>
-          </ActionForm>
+          <QuickIntakeForm
+            branches={data.summary.map((b) => ({ slug: b.branch_slug, name: b.branch_name }))}
+            defaultBranch={q.cabang ?? data.summary.find((b) => b.kind === "offline")?.branch_slug}
+          />
         </section>
 
         {/* Tautan langsung per cabang */}
