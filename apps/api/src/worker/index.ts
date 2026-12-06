@@ -16,7 +16,9 @@ import { createR2Storage, type R2BucketLike } from "../storage";
  * terbaca sebagai process.env (flag nodejs_compat_populate_process_env).
  */
 export interface Env {
-  HYPERDRIVE: { connectionString: string };
+  /** Hyperdrive (disarankan). Tanpa binding ini, dipakai secret DATABASE_URL (mis. endpoint -pooler Neon). */
+  HYPERDRIVE?: { connectionString: string };
+  DATABASE_URL?: string;
   FILES: R2BucketLike;
   CRON_SECRET?: string;
 }
@@ -64,7 +66,9 @@ await app.listen({ port: PORT, host: "0.0.0.0" });
 const handler = httpServerHandler({ port: PORT });
 
 async function withDb<T>(env: Env, ctx: ExecCtx, fn: () => Promise<T>): Promise<T> {
-  const db = await createDb({ url: env.HYPERDRIVE.connectionString });
+  const url = env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL ?? process.env.DATABASE_URL;
+  if (!url) throw new Error("Isi binding HYPERDRIVE atau secret DATABASE_URL.");
+  const db = await createDb({ url });
   try {
     return await current.run({ db, env }, fn);
   } finally {
