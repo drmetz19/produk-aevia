@@ -48,13 +48,15 @@ export function pgPoolConfig(url: string): pg.PoolConfig {
   return { connectionString: u.toString(), ssl: verify ? { rejectUnauthorized: true, ...(ca ? { ca } : {}) } : { rejectUnauthorized: false } };
 }
 
-const migrationsDir = fileURLToPath(new URL("../migrations/", import.meta.url));
+// Dihitung saat dipakai (migrasi), bukan saat modul dimuat: bundel Cloudflare Workers tidak membawa folder migrasi.
+const migrationsDir = () => fileURLToPath(new URL("../migrations/", import.meta.url));
 
 function loadMigrations(): { name: string; sql: string }[] {
-  return readdirSync(migrationsDir)
+  const dir = migrationsDir();
+  return readdirSync(dir)
     .filter((f) => f.endsWith(".sql"))
     .sort()
-    .map((name) => ({ name, sql: readFileSync(migrationsDir + name, "utf8") }));
+    .map((name) => ({ name, sql: readFileSync(dir + name, "utf8") }));
 }
 
 export function defaultPgliteDir(): string {

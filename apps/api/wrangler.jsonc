@@ -1,0 +1,19 @@
+{
+  // API Aevia di Cloudflare Workers. Ganti id di bawah setelah resource dibuat (lihat docs/deploy-cloudflare.md).
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "aevia-api",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
+  "alias": {
+    "@electric-sql/pglite": "./src/worker/pglite-stub.ts"
+  },
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "GANTI_DENGAN_ID_HYPERDRIVE" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "aevia-files" }],
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": {
+    "NODE_ENV": "production",
+    "STORAGE_DRIVER": "r2"
+  },
+  "observability": { "enabled": true }
+}

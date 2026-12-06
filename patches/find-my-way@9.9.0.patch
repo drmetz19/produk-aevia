@@ -1,0 +1,171 @@
+diff --git a/lib/constrainer.js b/lib/constrainer.js
+index abb4f0aa2424848f0ed6b45c6a1a6ae7aeb224a0..ece167109eb73570d37fcdf2c027c824273c2903 100644
+--- a/lib/constrainer.js
++++ b/lib/constrainer.js
+@@ -151,25 +151,22 @@ class Constrainer {
+   _buildDeriveConstraints () {
+     if (this.strategiesInUse.size === 0) return
+ 
+-    const lines = ['return {']
+-
+-    for (const key of this.strategiesInUse) {
+-      const strategy = this.strategies[key]
+-      // Optimization: inline the derivation for the common built in constraints
+-      if (!strategy.isCustom) {
+-        if (key === 'version') {
+-          lines.push('   version: req.headers[\'accept-version\'],')
++    // Aevia: closure pengganti new Function.
++    const keys = [...this.strategiesInUse]
++    const strategies = this.strategies
++    this.deriveSyncConstraints = function (req, ctx) {
++      const out = {}
++      for (const key of keys) {
++        const strategy = strategies[key]
++        if (!strategy.isCustom) {
++          if (key === 'version') out.version = req.headers['accept-version']
++          else out.host = req.headers.host || req.headers[':authority']
+         } else {
+-          lines.push('   host: req.headers.host || req.headers[\':authority\'],')
++          out[strategy.name] = strategies[key].deriveConstraint(req, ctx)
+         }
+-      } else {
+-        lines.push(`  ${strategy.name}: this.strategies.${key}.deriveConstraint(req, ctx),`)
+       }
++      return out
+     }
+-
+-    lines.push('}')
+-
+-    this.deriveSyncConstraints = new Function('req', 'ctx', lines.join('\n')).bind(this) // eslint-disable-line
+   }
+ }
+ 
+diff --git a/lib/handler-storage.js b/lib/handler-storage.js
+index 20a0acc127d5cf0463a90ff786a7c6012029b592..f40ef09c91feb48854935d3621382307b4b87a24 100644
+--- a/lib/handler-storage.js
++++ b/lib/handler-storage.js
+@@ -61,21 +61,14 @@ class HandlerStorage {
+     }
+   }
+ 
++  // Aevia: tanpa new Function (Cloudflare Workers melarang membuat kode dari string). Perilaku sama.
+   _compileCreateParamsObject (params) {
+-    const fnBody = []
+-
+-    fnBody.push('const fn = function _createParamsObject (paramsArray) {')
+-
+-    fnBody.push('const params = new NullObject()')
+-    for (let i = 0; i < params.length; i++) {
+-      fnBody.push(`params['${params[i]}'] = paramsArray[${i}]`)
++    const names = params.slice()
++    return function _createParamsObject (paramsArray) {
++      const out = new NullObject()
++      for (let i = 0; i < names.length; i++) out[names[i]] = paramsArray[i]
++      return out
+     }
+-    fnBody.push('return params')
+-    fnBody.push('}')
+-
+-    fnBody.push('return fn')
+-
+-    return new Function('NullObject', fnBody.join('\n'))(NullObject)  // eslint-disable-line
+   }
+ 
+   _getHandlerMatchingConstraints () {
+@@ -126,49 +119,34 @@ class HandlerStorage {
+       this._buildConstraintStore(store, constraint)
+     }
+ 
+-    const lines = []
+-    lines.push(`
+-    let candidates = ${(1 << this.handlers.length) - 1}
+-    let mask, matches
+-    `)
+-    for (const constraint of this.constraints) {
+-      // Setup the mask for indexes this constraint applies to. The mask bits are set to 1 for each position if the constraint applies.
+-      lines.push(`
+-      mask = ${this._constrainedIndexBitmask(constraint)}
+-      value = derivedConstraints.${constraint}
+-      `)
+-
+-      // If there's no constraint value, none of the handlers constrained by this constraint can match. Remove them from the candidates.
+-      // If there is a constraint value, get the matching indexes bitmap from the store, and mask it down to only the indexes this constraint applies to, and then bitwise and with the candidates list to leave only matching candidates left.
+-      const strategy = constrainer.strategies[constraint]
+-      const matchMask = strategy.mustMatchWhenDerived ? 'matches' : '(matches | mask)'
+-
+-      lines.push(`
+-      if (value === undefined) {
+-        candidates &= mask
+-      } else {
+-        matches = this.constrainedHandlerStores.${constraint}.get(value) || 0
+-        candidates &= ${matchMask}
+-      }
+-      if (candidates === 0) return null;
+-      `)
+-    }
+-
+-    // There are some constraints that can be derived and marked as "must match", where if they are derived, they only match routes that actually have a constraint on the value, like the SemVer version constraint.
+-    // An example: a request comes in for version 1.x, and this node has a handler that matches the path, but there's no version constraint. For SemVer, the find-my-way semantics do not match this handler to that request.
+-    // This function is used by Nodes with handlers to match when they don't have any constrained routes to exclude request that do have must match derived constraints present.
++    // Aevia: versi closure dari matcher yang sebelumnya dibangkitkan dengan new Function.
++    const all = (1 << this.handlers.length) - 1
++    const steps = this.constraints.map((constraint) => ({
++      constraint,
++      mask: this._constrainedIndexBitmask(constraint),
++      mustMatch: Boolean(constrainer.strategies[constraint].mustMatchWhenDerived)
++    }))
++    const mustBeAbsent = []
+     for (const constraint in constrainer.strategies) {
+       if (!Object.hasOwn(constrainer.strategies, constraint)) continue
+       const strategy = constrainer.strategies[constraint]
+-      if (strategy.mustMatchWhenDerived && !this.constraints.includes(constraint)) {
+-        lines.push(`if (derivedConstraints.${constraint} !== undefined) return null`)
++      if (strategy.mustMatchWhenDerived && !this.constraints.includes(constraint)) mustBeAbsent.push(constraint)
++    }
++    this._getHandlerMatchingConstraints = function (derivedConstraints) {
++      let candidates = all
++      for (const st of steps) {
++        const value = derivedConstraints[st.constraint]
++        if (value === undefined) {
++          candidates &= st.mask
++        } else {
++          const matches = this.constrainedHandlerStores[st.constraint].get(value) || 0
++          candidates &= st.mustMatch ? matches : (matches | st.mask)
++        }
++        if (candidates === 0) return null
+       }
++      for (const c of mustBeAbsent) if (derivedConstraints[c] !== undefined) return null
++      return this.handlers[31 - Math.clz32(candidates)]
+     }
+-
+-    // Return the highest set bit index in the candidates bitmask.
+-    lines.push('return this.handlers[31 - Math.clz32(candidates)]')
+-
+-    this._getHandlerMatchingConstraints = new Function('derivedConstraints', lines.join('\n')) // eslint-disable-line
+   }
+ }
+ 
+diff --git a/lib/node.js b/lib/node.js
+index d4eb79edd0e811ac75df8c1a7c8859c189e728ec..3665b3cb5f5ebe58c5bc3dd024edf26532673815 100644
+--- a/lib/node.js
++++ b/lib/node.js
+@@ -212,12 +212,14 @@ class StaticNode extends ParentNode {
+       return
+     }
+ 
+-    const lines = []
+-    for (let i = 1; i < this.prefix.length; i++) {
+-      const charCode = this.prefix.charCodeAt(i)
+-      lines.push(`path.charCodeAt(i + ${i}) === ${charCode}`)
++    // Aevia: closure pengganti new Function.
++    const prefix = this.prefix
++    this.matchPrefix = function (path, i) {
++      for (let j = 1; j < prefix.length; j++) {
++        if (path.charCodeAt(i + j) !== prefix.charCodeAt(j)) return false
++      }
++      return true
+     }
+-    this.matchPrefix = new Function('path', 'i', `return ${lines.join(' && ')}`) // eslint-disable-line
+   }
+ }
+ 
