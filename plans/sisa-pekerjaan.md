@@ -77,7 +77,7 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 
 - [x] Keputusan 2026-12-06: **semua database di Neon**, hosting Cloudflare (mengganti keputusan D1; fondasi D1 dihapus, ada di commit 9e2aedc)
 - [x] Dokter 2026-12-06: tidak pakai Vercel & Supabase lagi (entry Vercel API + driver Supabase Storage dihapus dari kode)
-- [~] Fase 1 database AEVIA di Neon: struktur siap (project `aevia`, 19 migrasi, RLS teruji); Hyperdrive `aevia-neon` tersambung; sisa isi konfigurasi DrMetz baru
+- [~] Fase 1 database AEVIA di Neon: struktur siap, Hyperdrive tersambung; data uji DrMetz (3 cabang, 3 program, 2 akun uji password) sudah ada — sisa data asli (email staf sungguhan) dan hapus akun uji sebelum go-live
 - [x] Fase 2 API ke Workers: live di aevia-api.projectcuan15.workers.dev; health, OpenAPI, query Neon, Cron teruji di produksi (uji login OTP menunggu data DrMetz)
 - [~] Fase 3 R2 + Cron Triggers: kode siap, ikut deploy Fase 2
 - [ ] Fase 4 web/console/MCP ke Workers (OpenNext)
