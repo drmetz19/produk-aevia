@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { EyeOff, Ticket } from "lucide-react";
-import { PROGRESS_EMPTY, SKIN_CONDITION_LABEL, areaLabel, patientDetailSchema, progressSchema, resultSchema } from "@aevia/core";
+import { PROGRESS_EMPTY, SKIN_CONDITION_LABEL, areaLabel, intakeLines, patientDetailSchema, progressSchema, resultSchema, staffContactSchema } from "@aevia/core";
 import { ProgressCard } from "@aevia/ui/progress";
 import { z } from "zod";
 import { fmtDate, requireStaff, staffFetch } from "@/lib/api";
@@ -26,6 +26,10 @@ export default async function Pasien({ params, searchParams }: Props) {
     ? z.object({ progress_visible: z.boolean(), hidden_reason: z.string().nullable(), progress: progressSchema.nullable() }).parse(await pRes.json())
     : null;
   const result = d.assessment ? resultSchema.safeParse(d.assessment.result) : null;
+  // Intake dari Form Pasien Baru (admin), bila kontak tertaut lewat email yang sama.
+  const iRes = showProgress ? null : await staffFetch(`/v1/staff/patients/${id}/intake`);
+  const iParsed = iRes?.ok ? z.object({ contact: staffContactSchema.nullable() }).safeParse(await iRes.json()) : null;
+  const intake = iParsed?.success ? iParsed.data.contact : null;
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 md:px-8">
@@ -66,6 +70,24 @@ export default async function Pasien({ params, searchParams }: Props) {
 
       {!showProgress && <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-5">
+        {intake?.intake && (
+          <section aria-labelledby="in" className="rounded-lg border border-line bg-white p-4 md:p-6">
+            <h2 id="in" className="text-xl font-semibold leading-7 text-navy">Catatan awal dari admin</h2>
+            <p className="mt-1 text-[13px] font-medium text-body">
+              {intake.intake.recorded_by ? `Dicatat ${intake.intake.recorded_by}` : "Dicatat staf klinik"}
+              {intake.intake.recorded_at ? ` · ${fmtDate(intake.intake.recorded_at)}` : ""} · {intake.source_label}
+            </p>
+            <dl className="mt-3 space-y-2 text-base">
+              {intakeLines(intake.intake).map((l) => (
+                <div key={l.label}>
+                  <dt className="text-[13px] font-semibold text-navy">{l.label}</dt>
+                  <dd className="text-body">{l.value}</dd>
+                </div>
+              ))}
+            </dl>
+            {intake.notes && <p className="mt-3 text-base text-body">{intake.notes}</p>}
+          </section>
+        )}
         <section aria-labelledby="as" className="rounded-lg border border-line bg-white p-4 md:p-6">
           <h2 id="as" className="text-xl font-semibold leading-7 text-navy">Assessment</h2>
           {!d.assessment_visible ? (

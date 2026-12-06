@@ -5,7 +5,9 @@ import { contactStageHistory, contacts, events, staff, writeAudit, type Db, type
 import { AuthError } from "../auth/otp";
 import type { Integration } from "../integrations/auth";
 
-type Ctx = { db: Db; who: Integration; now: Date };
+/** Pelaku: kredensial integrasi (api/mcp) atau staf klinik di console (staff). */
+export type Actor = Pick<Integration, "clinicId" | "id" | "label"> & { actor: "api" | "mcp" | "staff" };
+export type Ctx = { db: Db; who: Actor; now: Date };
 type Row = typeof contacts.$inferSelect;
 const NOT_FOUND = "Kontak ini belum ditemukan di klinik Anda.";
 
