@@ -1,0 +1,26 @@
+{
+  // API Aevia di Cloudflare Workers + D1 + R2 (lihat docs/deploy-cloudflare.md). D1 "aevia" (APAC) dan R2 "aevia-files" sudah dibuat 6 Des 2026, skema 0001 sudah terpasang.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "aevia-api",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
+  "alias": {
+    "miniflare": "./src/worker/miniflare-stub.ts"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "aevia",
+      "database_id": "eabaef0e-683e-4228-90aa-9bf4b31ad6d3",
+      "migrations_dir": "../../packages/db/migrations-d1"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "aevia-files" }],
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": {
+    "NODE_ENV": "production",
+    "STORAGE_DRIVER": "r2"
+  },
+  "observability": { "enabled": true }
+}

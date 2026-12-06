@@ -11,7 +11,8 @@
     "build": "tsc -p .",
     "typecheck": "tsc -p .",
     "test": "vitest run --hookTimeout=60000",
-    "build:vercel": "node scripts/build-vercel.mjs"
+    "dev:cf": "wrangler dev",
+    "deploy:cf": "wrangler deploy"
   },
   "dependencies": {
     "@aevia/core": "workspace:*",
@@ -32,6 +33,7 @@
     "esbuild": "0.28.2",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "vitest": "5.0.3"
+    "vitest": "5.0.3",
+    "wrangler": "4.171.0"
   }
 }

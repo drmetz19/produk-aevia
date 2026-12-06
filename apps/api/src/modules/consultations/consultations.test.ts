@@ -97,8 +97,8 @@ describe("prep + permintaan konsultasi", () => {
     expect(res.json().prep.tujuan).toBe("Tidur lebih nyenyak");
     expect((await call("POST", "/v1/consultation-requests", t, { program_id: programs[0].id, prep: edited })).statusCode).toBe(409);
 
-    const ev = (await db.db.execute(sql`SELECT type FROM events WHERE type = 'consultation.requested'`)) as unknown as { rows: unknown[] };
-    expect(ev.rows.length).toBeGreaterThan(0);
+    const ev = await db.rows(sql`SELECT type FROM events WHERE type = 'consultation.requested'`);
+    expect(ev.length).toBeGreaterThan(0);
     const mine = (await call("GET", "/v1/consultation-requests/mine", t)).json().requests;
     expect(mine).toHaveLength(1);
   });
@@ -164,8 +164,8 @@ describe("antrean dokter", () => {
     const mine = (await call("GET", "/v1/consultation-requests/mine", t)).json().requests[0];
     expect(mine.status).toBe("accepted");
     expect(mine.consultation.meeting_url).toBe(URL_OK);
-    const ev = (await db.db.execute(sql`SELECT type FROM events WHERE type = 'consultation.accepted'`)) as unknown as { rows: unknown[] };
-    expect(ev.rows.length).toBe(1);
+    const ev = await db.rows(sql`SELECT type FROM events WHERE type = 'consultation.accepted'`);
+    expect(ev.length).toBe(1);
   });
 
   it("isolasi: staf demo-partner tidak melihat/menerima permintaan drmetz; pasien & aevia_admin ditolak", async () => {
@@ -184,11 +184,11 @@ describe("antrean dokter", () => {
 
 describe("tukar voucher saat kirim permintaan", () => {
   const prep = { tujuan: "Tujuan", keluhan: "", pertanyaan: [], konteks_assessment: "" };
-  const rows = async (q: ReturnType<typeof sql>) => ((await db.db.execute(q)) as unknown as { rows: Record<string, unknown>[] }).rows;
+  const rows = async (q: ReturnType<typeof sql>) => db.rows<Record<string, unknown>>(q);
   let admin: string;
   let programs: { id: string; access: string }[];
   const mk = async (body: object) => (await call("POST", "/v1/staff/vouchers", admin, body)).json() as { id: string; code: string };
-  const requestCount = async (email: string) => Number((await rows(sql`SELECT count(*)::int AS n FROM consultation_requests r JOIN patients p ON p.id = r.patient_id WHERE p.email = ${email}`))[0]!.n);
+  const requestCount = async (email: string) => Number((await rows(sql`SELECT cast(count(*) as integer) AS n FROM consultation_requests r JOIN patients p ON p.id = r.patient_id WHERE p.email = ${email}`))[0]!.n);
   const submit = (t: string, programId: string, code?: string) => call("POST", "/v1/consultation-requests", t, { program_id: programId, prep, ...(code === undefined ? {} : { voucher_code: code }) });
   let open: { id: string };
   let locked: { id: string };

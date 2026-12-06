@@ -1,9 +1,9 @@
-import { createDb, defaultPgliteDir } from "./client";
+import { createDb, defaultD1Dir } from "./client";
 import { seed } from "./seed";
 
-const url = process.env.DATABASE_URL || undefined;
-const d = await createDb({ url, dataDir: url ? undefined : defaultPgliteDir() });
+/** pnpm db:seed — data demo ke D1 LOKAL. Jangan dipakai di produksi. */
+const d = await createDb({ persistDir: defaultD1Dir() });
 await d.migrate();
 await seed(d);
-console.log(`Seed selesai (${d.driver}).`);
+console.log("Seed selesai (D1 lokal).");
 await d.close();

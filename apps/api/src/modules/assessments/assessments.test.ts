@@ -70,8 +70,7 @@ describe("assessment Sovia", () => {
     const latest = (await call("GET", "/v1/assessments/latest", t)).json();
     expect(latest.id).toBe(start.id);
 
-    const ev = await db.db.execute(sql`SELECT type, payload FROM events WHERE type = 'assessment.completed'`);
-    const rows = (ev as unknown as { rows: { type: string; payload: { assessment_id: string } }[] }).rows;
+    const rows = (await db.rows<{ type: string; payload: string }>(sql`SELECT type, payload FROM events WHERE type = 'assessment.completed'`)).map((r) => ({ type: r.type, payload: JSON.parse(r.payload) as { assessment_id: string } }));
     expect(rows.some((e) => e.payload.assessment_id === start.id)).toBe(true);
   });
 

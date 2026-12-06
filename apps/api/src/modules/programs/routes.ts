@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { errorSchema, programListSchema } from "@aevia/core";
 import { findClinicBySlug, programs, type Db } from "@aevia/db";
 
@@ -19,7 +19,7 @@ export const programRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db
         return reply.code(404).send({ error: "clinic_not_found", message: "Klinik yang Anda cari belum kami temukan." });
       }
       const rows = await db.withTenant(clinic.id, (tx) =>
-        tx.select().from(programs).where(eq(programs.active, true)).orderBy(asc(programs.sortOrder)),
+        tx.select().from(programs).where(and(eq(programs.clinicId, clinic.id), eq(programs.active, true))).orderBy(asc(programs.sortOrder)),
       );
       return {
         programs: rows.map((p) => ({
