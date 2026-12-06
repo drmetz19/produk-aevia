@@ -5,7 +5,7 @@ import { STAFF_COOKIE } from "@/lib/cookie";
 const IMG = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_HTML = 3 * 1024 * 1024;
-const MAX_PULL = 10;
+const MAX_PULL = 30;
 /** Gambar di bawah ukuran ini dianggap ikon/logo halaman, bukan foto hasil. */
 const MIN_PHOTO = 20 * 1024;
 /** Hanya untuk uji lokal (tidak pernah aktif di produksi). */
@@ -87,6 +87,14 @@ function imageLinks(html: string, base: URL): URL[] {
   return out.slice(0, 40);
 }
 
+/** Nama tautan yang mudah dikenali dokter, mis. "MoreMe AI+ · CGID 1605052". */
+function reportLabel(u: URL): string {
+  const host = u.hostname.replace(/^www\./, "");
+  const id = u.searchParams.get("cgid") ?? u.searchParams.get("id") ?? u.searchParams.get("reportId");
+  const name = /imoreme\.com$/i.test(host) ? "MoreMe AI+" : host;
+  return `${name}${id ? ` · ${u.searchParams.has("cgid") ? "CGID " : ""}${id}` : ""}`.slice(0, 60);
+}
+
 /** Tarik foto hasil analisa dari tautan yang terbaca di QR alat skin analyzer → tempel ke pendaftaran. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -101,6 +109,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const res = await fetch(`${API_URL}/v1/staff/quick-registrations/${id}/files`, { method: "POST", cache: "no-store", headers: { authorization: `Bearer ${token}`, "content-type": type }, body: body as BodyInit });
     return res.ok ? null : (((await res.json().catch(() => ({}))) as { message?: string }).message ?? "Berkas belum tersimpan.");
   };
+
+  // Tautan dari QR selalu dicatat di data pasien, berhasil atau tidak fotonya ditarik.
+  await fetch(`${API_URL}/v1/staff/quick-registrations/${id}/links`, { method: "POST", cache: "no-store", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ url: start.href, label: reportLabel(start) }) }).catch(() => null);
 
   try {
     const first = await grab(start, MAX_BYTES);

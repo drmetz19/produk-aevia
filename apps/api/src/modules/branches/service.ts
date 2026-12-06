@@ -7,6 +7,8 @@ import {
   type PublicUploadInfo,
   type UploadLink,
   MAX_QUICK_FILES,
+  MAX_QUICK_LINKS,
+  quickLinkInputSchema,
   MAX_QUICK_FILE_BYTES,
   QUICK_FILE_TYPES,
   QUICK_SERVICE_LABELS,
@@ -168,6 +170,7 @@ const view = (r: Reg, b: Pick<Branch, "slug" | "name">, files: RegFile[] = []): 
   files: files.filter((f) => f.registrationId === r.id).map(fileView),
   analysis_note: r.analysisNote,
   recommendations: r.recommendations,
+  links: r.links ?? [],
 });
 
 export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quickRegistrationListQuerySchema>) {
@@ -209,6 +212,7 @@ export async function updateQuickRegistration(c: StaffCtx, id: string, body: z.i
         ...(body.staff_note !== undefined ? { staffNote: body.staff_note } : {}),
         ...(body.analysis_note !== undefined ? { analysisNote: body.analysis_note || null } : {}),
         ...(body.recommendations !== undefined ? { recommendations: Array.from(new Set(body.recommendations)) } : {}),
+        ...(body.links !== undefined ? { links: body.links.filter((l, i, a) => a.findIndex((x) => x.url === l.url) === i) } : {}),
         updatedAt: c.now,
       })
       .where(eq(quickRegistrations.id, id))
@@ -222,7 +226,34 @@ export async function updateQuickRegistration(c: StaffCtx, id: string, body: z.i
         await tx.insert(events).values({ clinicId: c.clinicId, type: "contact.stage_changed", payload: { contact_id: ct.id, patient_id: ct.patientId, stage: "contacted", previous_stage: "new", mode: "manual" }, createdAt: c.now });
       }
     }
-    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.update", before: { status: before.status }, after: { status: row!.status, note_changed: body.staff_note !== undefined, analysis_changed: body.analysis_note !== undefined || body.recommendations !== undefined }, at: c.now });
+    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.update", before: { status: before.status }, after: { status: row!.status, note_changed: body.staff_note !== undefined, analysis_changed: body.analysis_note !== undefined || body.recommendations !== undefined, links_changed: body.links !== undefined }, at: c.now });
+    const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(eq(clinicBranches.id, row!.branchId));
+    const files = await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, id)).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id));
+    return view(row!, b!, files);
+  });
+}
+
+/** Tambah satu tautan laporan ke pendaftaran (mis. tautan yang terbaca dari QR alat). Tautan yang sama tidak digandakan. */
+export async function addQuickLink(c: StaffCtx, id: string, body: z.infer<typeof quickLinkInputSchema>) {
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const [before] = await tx.select().from(quickRegistrations).where(eq(quickRegistrations.id, id));
+    if (!before) throw REG_NOT_FOUND();
+    const cur = before.links ?? [];
+    let links = cur;
+    if (!cur.some((l) => l.url === body.url)) {
+      if (cur.length >= MAX_QUICK_LINKS) throw new AuthError(409, "too_many_links", `Satu pendaftaran maksimal ${MAX_QUICK_LINKS} tautan.`);
+      let label = body.label?.trim();
+      if (!label) {
+        try {
+          label = new URL(body.url).hostname.replace(/^www\./, "").slice(0, 60);
+        } catch {
+          label = "Tautan";
+        }
+      }
+      links = [...cur, { label, url: body.url }];
+    }
+    const [row] = links === cur ? [before] : await tx.update(quickRegistrations).set({ links, updatedAt: c.now }).where(eq(quickRegistrations.id, id)).returning();
+    if (links !== cur) await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.link_add", before: { links: cur.length }, after: { links: links.length }, at: c.now });
     const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(eq(clinicBranches.id, row!.branchId));
     const files = await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, id)).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id));
     return view(row!, b!, files);

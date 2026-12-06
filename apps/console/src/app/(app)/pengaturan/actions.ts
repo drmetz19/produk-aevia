@@ -287,6 +287,24 @@ export async function saveAnalysis(_p: SettingsState, fd: FormData): Promise<Set
   return done(r, "Catatan & rekomendasi tersimpan.", "/pendaftaran");
 }
 
+/** Ruang konsul: tambah satu tautan laporan (bisa banyak per pasien). */
+export async function addQuickLink(input: { id: string; label: string; url: string }): Promise<{ error?: string; problems?: string[] }> {
+  const r = await call("POST", `/v1/staff/quick-registrations/${encodeURIComponent(input.id)}/links`, { url: input.url.trim(), ...(input.label.trim() ? { label: input.label.trim() } : {}) });
+  if (!r.ok) return { error: r.error, problems: r.problems };
+  revalidatePath("/konsul");
+  revalidatePath("/pendaftaran");
+  return {};
+}
+
+/** Ruang konsul: simpan ulang daftar tautan (dipakai untuk menghapus). */
+export async function saveQuickLinks(input: { id: string; links: { label: string; url: string }[] }): Promise<{ error?: string }> {
+  const r = await call("PATCH", `/v1/staff/quick-registrations/${encodeURIComponent(input.id)}`, { links: input.links });
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/konsul");
+  revalidatePath("/pendaftaran");
+  return {};
+}
+
 /** Ruang konsul: tandai konsultasi pasien selesai (atau buka lagi). */
 export async function setConsultDone(_p: SettingsState, fd: FormData): Promise<SettingsState> {
   const reopen = str(fd, "reopen") === "1";

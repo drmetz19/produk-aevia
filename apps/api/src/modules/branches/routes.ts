@@ -9,6 +9,7 @@ import {
   publicUploadReceiptSchema,
   uploadLinkSchema,
   quickFileUpdateSchema,
+  quickLinkInputSchema,
   recommendationTemplatesSchema,
   recommendationTemplatesViewSchema,
   staffQuickIntakeSchema,
@@ -68,6 +69,11 @@ export const branchRoutes: RoutePlugin<{ ctx: AuthCtx; storage: StorageProvider 
     "/v1/staff/quick-registrations/:id",
     { schema: { tags: ["cabang"], params: idParam, body: quickRegistrationUpdateSchema, response: { 200: staffQuickRegistrationSchema } }, preHandler: guard },
     async (req) => svc.updateQuickRegistration(sc(req), req.params.id, req.body),
+  );
+  app.post(
+    "/v1/staff/quick-registrations/:id/links",
+    { schema: { tags: ["cabang"], summary: "Tambah tautan laporan (mis. dari QR alat skin analyzer).", params: idParam, body: quickLinkInputSchema, response: { 200: staffQuickRegistrationSchema } }, preHandler: guard },
+    async (req) => svc.addQuickLink(sc(req), req.params.id, req.body),
   );
   app.post(
     "/v1/staff/quick-registrations",

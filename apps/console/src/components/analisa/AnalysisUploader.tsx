@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Loader2 } from "lucide-react";
+import { MAX_QUICK_FILES } from "@aevia/core";
 import { sendFiles } from "./upload";
 
 /** Pilih beberapa foto/PDF sekaligus → dikompres otomatis → dikirim satu per satu ke pendaftaran. */
@@ -25,7 +26,7 @@ export function AnalysisUploader({ regId, remaining }: { regId: string; remainin
     if (input.current) input.current.value = "";
     setLinks(r.links);
     if (r.error) setMsg({ ok: false, text: r.error });
-    else setMsg({ ok: r.done > 0 || r.links.length === 0, text: `${r.summary || "Belum ada foto yang masuk"}.${skipped > 0 ? ` ${skipped} berkas dilewati: batas 10 per pendaftaran.` : ""}` });
+    else setMsg({ ok: r.done > 0 || r.links.length === 0, text: `${r.summary || "Belum ada foto yang masuk"}.${skipped > 0 ? ` ${skipped} berkas dilewati: batas ${MAX_QUICK_FILES} per pendaftaran.` : ""}` });
     if (r.done) router.refresh();
   };
 
@@ -38,7 +39,7 @@ export function AnalysisUploader({ regId, remaining }: { regId: string; remainin
         className={`inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-md bg-copper px-4 text-[13px] font-semibold text-deep hover:brightness-95 ${busy || remaining <= 0 ? "pointer-events-none opacity-60" : ""}`}
       >
         {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ImagePlus size={15} aria-hidden="true" />}
-        {remaining <= 0 ? "Seri penuh (10)" : "Tambah foto / QR alat"}
+        {remaining <= 0 ? `Seri penuh (${MAX_QUICK_FILES})` : "Tambah foto / QR alat"}
       </label>
       <p role="status" className={`text-[12px] ${msg && !msg.ok ? "text-critical" : "text-slate"}`}>
         {msg?.text ?? `Foto, PDF, atau gambar QR dari alat skin analyzer · sisa ${remaining}`}

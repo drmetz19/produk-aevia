@@ -524,6 +524,8 @@ export const quickRegistrations = pgTable("quick_registrations", {
   status: text("status", { enum: ["new", "contacted", "booked", "done", "cancelled"] }).notNull().default("new"),
   staffNote: text("staff_note"),
   analysisNote: text("analysis_note"),
+  /** Tautan laporan (mis. dari QR alat skin analyzer): [{ label, url }]. */
+  links: jsonb("links").$type<{ label: string; url: string }[]>().notNull().default([]),
   recommendations: jsonb("recommendations").$type<string[]>().notNull().default([]),
   source: text("source", { enum: ["form", "qr", "staff", "simulation"] }).notNull().default("form"),
   utm: jsonb("utm").$type<Record<string, string>>().notNull().default({}),

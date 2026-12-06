@@ -50,7 +50,7 @@ export function UploadQr({ regId, tone = "light" }: { regId: string; tone?: "lig
       </div>
       <div className="min-w-0 flex-1 space-y-2">
         <p className="text-[14px] font-semibold text-navy">Scan untuk unggah dari HP / tablet</p>
-        <p className="text-[13px] leading-5 text-body">Buka kamera HP, arahkan ke QR, lalu pilih foto. Foto langsung masuk ke pendaftaran ini (maks. 10, dikompres otomatis). Tanpa login.</p>
+        <p className="text-[13px] leading-5 text-body">Buka kamera HP, arahkan ke QR, lalu pilih foto. Foto langsung masuk ke pendaftaran ini (maks. 30, dikompres otomatis). Tanpa login.</p>
         {state.error && <p role="alert" className="text-[13px] text-critical">{state.error}</p>}
         {state.exp && <p className="text-[12px] text-slate">Berlaku sampai pukul {time.format(new Date(state.exp))} WIB</p>}
         <div className="flex flex-wrap justify-center gap-2 sm:justify-start">

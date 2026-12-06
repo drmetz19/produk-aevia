@@ -8,13 +8,13 @@ import { inputCls, labelCls, primaryCls } from "@/lib/ui-classes";
 import { sendFiles } from "./upload";
 import { UploadQr } from "./UploadQr";
 
-const MAX = 10;
+const MAX = 12;
 type Mode = "foto" | "qr";
 type Done = { id: string; ticket: string; name: string; note: string; mode: Mode };
 
 /**
  * Form Cepat admin: cabang, nama, WhatsApp, keluhan + hasil analisa wajah.
- * Pilih "Unggah foto" (maks. 10, dikompres otomatis di browser) atau "QR" (otomatis dibuat setelah simpan → scan dari HP/tablet).
+ * Pilih "Unggah foto" (maks. 30, dikompres otomatis di browser) atau "QR" (otomatis dibuat setelah simpan → scan dari HP/tablet).
  */
 export function QuickIntakeForm({ branches, defaultBranch }: { branches: { slug: string; name: string }[]; defaultBranch?: string }) {
   const router = useRouter();
@@ -136,7 +136,7 @@ export function QuickIntakeForm({ branches, defaultBranch }: { branches: { slug:
             </div>
           ) : (
             <p className="rounded-md bg-ivory p-3 text-[13px] leading-5 text-body ring-1 ring-line">
-              Setelah disimpan, <b>QR dibuat otomatis</b>. Scan QR dengan HP atau tablet skin analyzer → pilih foto → foto langsung masuk ke pendaftaran pasien ini (maks. 10, berlaku 2 jam, tanpa login).
+              Setelah disimpan, <b>QR dibuat otomatis</b>. Scan QR dengan HP atau tablet skin analyzer → pilih foto → foto langsung masuk ke pendaftaran pasien ini (maks. 30, berlaku 2 jam, tanpa login).
             </p>
           )}
         </fieldset>

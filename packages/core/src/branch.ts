@@ -95,7 +95,15 @@ export const QUICK_FILE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "imag
 export type QuickFileType = keyof typeof QUICK_FILE_TYPES;
 export const MAX_QUICK_FILE_BYTES = 10 * 1024 * 1024;
 /** Satu seri hasil analisa per pendaftaran (kunjungan): maksimal 10 berkas. */
-export const MAX_QUICK_FILES = 10;
+export const MAX_QUICK_FILES = 30;
+/** Tautan laporan per pendaftaran (mis. laporan alat skin analyzer dari QR). */
+export const MAX_QUICK_LINKS = 20;
+export const quickLinkSchema = z.object({
+  label: z.string().trim().min(1).max(60),
+  url: z.string().trim().max(2000).regex(/^https?:\/\/[^\s<>"']+$/i, "Tautan harus diawali http:// atau https://"),
+});
+export type QuickLink = z.infer<typeof quickLinkSchema>;
+export const quickLinkInputSchema = z.object({ label: z.string().trim().max(60).optional(), url: quickLinkSchema.shape.url });
 export const quickFileSchema = z.object({
   id: z.uuid(),
   content_type: z.enum(Object.keys(QUICK_FILE_TYPES) as [QuickFileType, ...QuickFileType[]]),
@@ -158,6 +166,8 @@ export const staffQuickRegistrationSchema = z.object({
   analysis_note: z.string().nullable().default(null),
   /** Rekomendasi terpilih (dari template klinik atau ketik sendiri). */
   recommendations: z.array(z.string()).default([]),
+  /** Tautan laporan yang bisa diklik (bisa banyak). */
+  links: z.array(quickLinkSchema).default([]),
 });
 export type StaffQuickRegistration = z.infer<typeof staffQuickRegistrationSchema>;
 export const staffQuickRegistrationListSchema = z.object({
@@ -176,6 +186,7 @@ export const quickRegistrationUpdateSchema = z
     staff_note: z.string().trim().max(1000).nullable().optional(),
     analysis_note: z.string().trim().max(3000).nullable().optional(),
     recommendations: z.array(recItem).max(30).optional(),
+    links: z.array(quickLinkSchema).max(MAX_QUICK_LINKS).optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "Tidak ada perubahan." });
 

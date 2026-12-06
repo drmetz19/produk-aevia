@@ -4,6 +4,7 @@ import { recommendationTemplatesViewSchema, staffQuickRegistrationListSchema, ty
 import { PoweredByAevia } from "@aevia/ui/logo";
 import { requireStaff, staffFetch } from "@/lib/api";
 import { ConsultRoom } from "@/components/konsul/ConsultRoom";
+import { ScrollToCurrent } from "@/components/konsul/ScrollToCurrent";
 
 type Props = { searchParams: Promise<{ cabang?: string; p?: string; rentang?: string }> };
 
@@ -13,7 +14,7 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour:
 
 /** Ruang konsul: layar kerja dokter. Antrean pasien hari ini di kiri, foto hasil analisa di tengah, catatan & rekomendasi di kanan. */
 export default async function KonsulPage({ searchParams }: Props) {
-  await requireStaff(["professional", "clinic_admin"]);
+  const me = await requireStaff(["professional", "clinic_admin"]);
   const sp = await searchParams;
   const all = sp.rentang === "semua";
   const qs = new URLSearchParams({ limit: "200" });
@@ -38,11 +39,15 @@ export default async function KonsulPage({ searchParams }: Props) {
     const s = q.toString();
     return s ? `/konsul?${s}` : "/konsul";
   };
+  // kunjungan lain pasien yang sama (kontak CRM atau nomor WA sama), urut tanggal → pembanding before/after
+  const visits = current
+    ? items.filter((v) => v.status !== "cancelled" && (v.id === current.id || (current.contact_id ? v.contact_id === current.contact_id : v.phone === current.phone))).sort((a, b) => a.created_at.localeCompare(b.created_at))
+    : [];
   const waiting = queue.filter((r) => r.status !== "done").length;
   const pill = (on: boolean) => `inline-flex min-h-9 items-center rounded-pill px-4 text-[13px] font-semibold transition-colors ${on ? "bg-navy text-white" : "bg-white text-body ring-1 ring-line hover:ring-line-strong"}`;
 
   return (
-    <main className="mx-auto max-w-[1680px] px-4 py-6 md:px-8 md:py-8">
+    <main className="mx-auto max-w-[1360px] px-4 py-6 md:px-8 md:py-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-copper-ink">Ruang konsul</p>
@@ -80,15 +85,14 @@ export default async function KonsulPage({ searchParams }: Props) {
           </div>
         </section>
       ) : (
-        <div className="mt-6 grid gap-5 xl:grid-cols-[272px_minmax(0,1fr)]">
-          {/* antrean */}
-          <aside aria-label="Antrean pasien" className="min-w-0 xl:sticky xl:top-6 xl:self-start">
-            <p className="hidden px-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate xl:block">Antrean</p>
-            <ol className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:thin] xl:mt-2 xl:max-h-[max(450px,calc(100vh-352px))] xl:flex-col xl:overflow-y-auto xl:overflow-x-visible xl:pb-0 xl:pr-1">
+        <div className="mt-6 space-y-5">
+          <nav aria-label="Antrean pasien">
+            <ol className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:thin]">
               {queue.map((r, i) => <QueueItem key={r.id} r={r} n={i + 1} on={r.id === current.id} href={href({ p: r.id })} all={all} />)}
             </ol>
-          </aside>
-          <ConsultRoom key={current.id} r={current} templates={templates} time={clock(current.created_at)} />
+            <ScrollToCurrent id={current.id} />
+          </nav>
+          <ConsultRoom key={current.id} r={current} visits={visits} templates={templates} time={clock(current.created_at)} doctor={me.name} />
         </div>
       )}
 
@@ -101,12 +105,12 @@ function QueueItem({ r, n, on, href, all }: { r: StaffQuickRegistration; n: numb
   const done = r.status === "done";
   const noted = Boolean(r.analysis_note) || r.recommendations.length > 0;
   return (
-    <li className="shrink-0 xl:shrink">
+    <li className="shrink-0">
       <Link
         href={href}
         scroll={false}
         aria-current={on ? "true" : undefined}
-        className={`relative flex w-[232px] items-center gap-3 rounded-[14px] px-3 py-3 transition-colors xl:w-auto ${on ? "bg-navy text-white shadow-soft" : "bg-white text-navy ring-1 ring-line hover:ring-line-strong"} ${done && !on ? "opacity-60" : ""}`}
+        className={`relative flex w-[220px] items-center gap-3 rounded-[14px] px-3 py-2.5 transition-colors ${on ? "bg-navy text-white shadow-soft" : "bg-white text-navy ring-1 ring-line hover:ring-line-strong"} ${done && !on ? "opacity-60" : ""}`}
       >
         <span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-full font-serif text-[17px] ${on ? "bg-copper text-deep" : "bg-sand text-navy"}`}>{n}</span>
         <span className="min-w-0 flex-1">

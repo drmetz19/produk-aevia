@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
+import { MAX_QUICK_FILES } from "@aevia/core";
 import { createDb, seed, type Db } from "@aevia/db";
 import type { MailMessage } from "../auth/otp-sender";
 import { buildApp } from "../../app";
@@ -139,7 +140,7 @@ describe("cabang & Form Cepat", () => {
     expect((await app.inject({ method: "GET", url: `/v1/staff/quick-registration-files/${fileId}`, headers: h })).statusCode).toBe(404);
   });
 
-  it("seri analisa: keterangan + anotasi per foto, catatan & rekomendasi, maks 10 foto, template per klinik", async () => {
+  it("seri analisa: keterangan + anotasi per foto, catatan & rekomendasi, batas foto, tautan laporan, template per klinik", async () => {
     const adm = await staff("admin@drmetz.test");
     const dr = await staff("dr.metz@drmetz.test");
     const h = { authorization: `Bearer ${adm}` };
@@ -148,7 +149,7 @@ describe("cabang & Form Cepat", () => {
     const reg = regRes.json();
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9]);
     const ids: string[] = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < MAX_QUICK_FILES; i++) {
       const r = await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "image/png" }, payload: png });
       expect(r.statusCode, r.body).toBe(201);
       ids.push(r.json().id);
@@ -170,6 +171,19 @@ describe("cabang & Form Cepat", () => {
     expect(note.statusCode).toBe(200);
     expect(note.json()).toMatchObject({ analysis_note: "Hiperpigmentasi ringan.", recommendations: ["Sunscreen SPF 50", "Kontrol 4 minggu"] });
     expect(note.json().files.find((f: { id: string }) => f.id === ids[0])).toMatchObject({ caption: "Depan · UV" });
+
+    // tautan laporan: bisa banyak, tidak digandakan, nama bawaan dari host, hanya http(s), terisolasi per klinik
+    const L = `/v1/staff/quick-registrations/${reg.id}/links`;
+    const more = "https://share.metis.imoreme.com/detectorReport?device=0&cgid=1&language=en";
+    const l1 = await app.inject({ method: "POST", url: L, headers: h, payload: { url: more, label: "MoreMe AI+ · CGID 1" } });
+    expect(l1.statusCode, l1.body).toBe(200);
+    await app.inject({ method: "POST", url: L, headers: h, payload: { url: more } });
+    const l2 = await app.inject({ method: "POST", url: L, headers: { authorization: `Bearer ${dr}` }, payload: { url: "https://www.contoh.id/hasil.pdf" } });
+    expect(l2.json().links).toEqual([{ label: "MoreMe AI+ · CGID 1", url: more }, { label: "contoh.id", url: "https://www.contoh.id/hasil.pdf" }]);
+    expect((await app.inject({ method: "POST", url: L, headers: h, payload: { url: "javascript:alert(1)" } })).statusCode).toBe(400);
+    const del = await app.inject({ method: "PATCH", url: `/v1/staff/quick-registrations/${reg.id}`, headers: h, payload: { links: [{ label: "contoh.id", url: "https://www.contoh.id/hasil.pdf" }] } });
+    expect(del.json().links).toHaveLength(1);
+    expect(del.json().analysis_note).toBe("Hiperpigmentasi ringan.");
 
     // template: bawaan → diatur admin klinik; dokter tidak boleh mengubah; klinik lain tetap bawaan
     const t0 = (await app.inject({ method: "GET", url: "/v1/staff/recommendation-templates", headers: h })).json();
@@ -201,11 +215,11 @@ describe("cabang & Form Cepat", () => {
     expect(rows[0]!.token_hash).not.toBe(token);
     const info = await app.inject({ method: "GET", url: `/v1/upload-links/${token}` });
     expect(info.statusCode).toBe(200);
-    expect(info.json()).toMatchObject({ patient: "Rina A. L.", branch_name: "DrMetz Cibadak", ticket: reg.ticket, files_count: 0, max_files: 10 });
+    expect(info.json()).toMatchObject({ patient: "Rina A. L.", branch_name: "DrMetz Cibadak", ticket: reg.ticket, files_count: 0, max_files: MAX_QUICK_FILES });
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
     const up = await app.inject({ method: "POST", url: `/v1/upload-links/${token}/files`, headers: { "content-type": "image/png" }, payload: png });
     expect(up.statusCode, up.body).toBe(201);
-    expect(up.json()).toEqual({ files_count: 1, max_files: 10 });
+    expect(up.json()).toEqual({ files_count: 1, max_files: MAX_QUICK_FILES });
     expect((await app.inject({ method: "POST", url: `/v1/upload-links/${token}/files`, headers: { "content-type": "image/png" }, payload: Buffer.from("<svg/>") })).statusCode).toBe(415);
     // berkas tampil di kartu pendaftaran staf
     const list = (await app.inject({ method: "GET", url: "/v1/staff/quick-registrations?branch=cibadak", headers: h })).json();
