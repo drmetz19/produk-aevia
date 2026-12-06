@@ -77,6 +77,39 @@ export const quickRegistrationReceiptSchema = z.object({
   branch: publicBranchSchema,
 });
 
+/**
+ * Form Cepat versi admin (console): admin mengisi langsung saat pasien datang/menelepon.
+ * Hanya nama, nomor WhatsApp, keluhan, cabang. Izin dihubungi dikonfirmasi lisan oleh admin.
+ */
+export const staffQuickIntakeSchema = z.object({
+  branch: z.string().min(2).max(48),
+  name: z.string().trim().min(2, "Mohon isi nama pasien.").max(120),
+  phone: waSchema,
+  complaint: z.string().trim().max(1000).optional(),
+});
+export type StaffQuickIntake = z.infer<typeof staffQuickIntakeSchema>;
+
+/** Berkas hasil analisa kulit (gambar/PDF dari alat analisa) yang ditempel ke pendaftaran. */
+export const QUICK_FILE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" } as const;
+export type QuickFileType = keyof typeof QUICK_FILE_TYPES;
+export const MAX_QUICK_FILE_BYTES = 10 * 1024 * 1024;
+export const quickFileSchema = z.object({
+  id: z.uuid(),
+  content_type: z.enum(Object.keys(QUICK_FILE_TYPES) as [QuickFileType, ...QuickFileType[]]),
+  bytes: z.number().int(),
+  created_at: z.string(),
+});
+export type QuickFile = z.infer<typeof quickFileSchema>;
+
+/** Kenali jenis berkas dari magic bytes (jangan percaya header content-type). */
+export function sniffQuickFile(b: Uint8Array): QuickFileType | null {
+  if (b.length >= 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d) return "application/pdf";
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b.length >= 12 && String.fromCharCode(b[0]!, b[1]!, b[2]!, b[3]!) === "RIFF" && String.fromCharCode(b[8]!, b[9]!, b[10]!, b[11]!) === "WEBP") return "image/webp";
+  return null;
+}
+
 export const staffQuickRegistrationSchema = z.object({
   id: z.uuid(),
   ticket: z.string(),
@@ -94,6 +127,8 @@ export const staffQuickRegistrationSchema = z.object({
   staff_note: z.string().nullable(),
   source: z.enum(["form", "qr", "staff", "simulation"]),
   created_at: z.string(),
+  /** Hasil analisa kulit terlampir (terbaru dulu). */
+  files: z.array(quickFileSchema).default([]),
 });
 export type StaffQuickRegistration = z.infer<typeof staffQuickRegistrationSchema>;
 export const staffQuickRegistrationListSchema = z.object({

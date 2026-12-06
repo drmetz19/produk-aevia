@@ -71,7 +71,7 @@ export function QuickForm({ slug, branches, initialBranch, source, utm }: { slug
             const on = branch === b.slug;
             return (
               <label key={b.slug} className={`flex cursor-pointer items-start gap-3 rounded-md border px-4 py-3 transition ${on ? "border-action bg-sand" : "border-line bg-surface hover:bg-ivory"}`}>
-                <input type="radio" name="branch" value={b.slug} required checked={on} onChange={() => setBranch(b.slug)} className="mt-1 accent-[var(--brand-primary-action,#0E7490)]" />
+                <input type="radio" name="branch" value={b.slug} required checked={on} onChange={() => setBranch(b.slug)} className="mt-1 accent-[var(--brand-primary-action,#0B1F3A)]" />
                 <Icon size={18} strokeWidth={1.75} aria-hidden="true" className="mt-0.5 shrink-0 text-copper-ink" />
                 <span>
                   <span className="block text-base font-semibold text-navy">{b.name}</span>
@@ -124,7 +124,7 @@ export function QuickForm({ slug, branches, initialBranch, source, utm }: { slug
         <input id="email" name="email" type="email" autoComplete="email" placeholder="nama@email.com" defaultValue={v.email} className="field" />
       </div>
       <label className="flex items-start gap-3 text-[14px] text-body">
-        <input type="checkbox" name="consent_contact" required className="mt-1 accent-[var(--brand-primary-action,#0E7490)]" />
+        <input type="checkbox" name="consent_contact" required className="mt-1 accent-[var(--brand-primary-action,#0B1F3A)]" />
         <span>Saya bersedia dihubungi tim klinik melalui WhatsApp untuk pengaturan jadwal.</span>
       </label>
       {state.error && (

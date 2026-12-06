@@ -91,4 +91,43 @@ describe("cabang & Form Cepat", () => {
     expect(r.duplicatesMerged).toBeGreaterThanOrEqual(1);
     expect(r.perBranch.map((b) => b.branch)).toEqual(["bhayangkara", "cibadak", "drmetz-and-go"]);
   });
+
+  it("admin isi Form Cepat singkat (nama, nomor, keluhan) → sumber staff, sudah dihubungi, kontak CRM tertaut", async () => {
+    const adm = await staff("admin@drmetz.test");
+    const h = { authorization: `Bearer ${adm}` };
+    const r = await app.inject({ method: "POST", url: "/v1/staff/quick-registrations", headers: h, payload: { branch: "cibadak", name: "Pasien Datang", phone: "0813 4444 5555", complaint: "Flek di pipi" } });
+    expect(r.statusCode).toBe(201);
+    expect(r.json()).toMatchObject({ source: "staff", status: "contacted", branch_slug: "cibadak", phone: "6281344445555", complaint: "Flek di pipi", files: [] });
+    expect((await app.inject({ method: "POST", url: "/v1/staff/quick-registrations", headers: h, payload: { branch: "cibadak", name: "X", phone: "08" } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: "/v1/staff/quick-registrations", payload: { branch: "cibadak", name: "Tanpa Login", phone: "081344445556" } })).statusCode).toBe(401);
+  });
+
+  it("hasil analisa kulit: unggah PNG/PDF ke pendaftaran, tampil di daftar, bisa dibuka & dihapus; klinik lain tertutup", async () => {
+    const adm = await staff("admin@drmetz.test");
+    const h = { authorization: `Bearer ${adm}` };
+    const reg = (await app.inject({ method: "POST", url: "/v1/staff/quick-registrations", headers: h, payload: { branch: "bhayangkara", name: "Analisa Kulit", phone: "0813 7777 8888" } })).json();
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const up = await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "image/png" }, payload: png });
+    expect(up.statusCode).toBe(201);
+    expect(up.json()).toMatchObject({ content_type: "image/png", bytes: png.length });
+    const pdf = await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "application/pdf" }, payload: Buffer.from("%PDF-1.4 hasil") });
+    expect(pdf.statusCode).toBe(201);
+    // isi bukan gambar/PDF walau header mengaku PNG → 415
+    expect((await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "image/png" }, payload: Buffer.from("<svg></svg>") })).statusCode).toBe(415);
+
+    const list = (await app.inject({ method: "GET", url: "/v1/staff/quick-registrations?branch=bhayangkara", headers: h })).json();
+    const item = list.items.find((x: { id: string }) => x.id === reg.id);
+    expect(item.files.map((f: { content_type: string }) => f.content_type).sort()).toEqual(["application/pdf", "image/png"]);
+
+    const fileId = up.json().id;
+    const get = await app.inject({ method: "GET", url: `/v1/staff/quick-registration-files/${fileId}`, headers: h });
+    expect(get.statusCode).toBe(200);
+    expect(get.headers["content-type"]).toContain("image/png");
+    const lumina = await staff("admin@demo-partner.test");
+    expect((await app.inject({ method: "GET", url: `/v1/staff/quick-registration-files/${fileId}`, headers: { authorization: `Bearer ${lumina}` } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { authorization: `Bearer ${lumina}`, "content-type": "image/png" }, payload: png })).statusCode).toBe(404);
+
+    expect((await app.inject({ method: "DELETE", url: `/v1/staff/quick-registration-files/${fileId}`, headers: h })).statusCode).toBe(204);
+    expect((await app.inject({ method: "GET", url: `/v1/staff/quick-registration-files/${fileId}`, headers: h })).statusCode).toBe(404);
+  });
 });

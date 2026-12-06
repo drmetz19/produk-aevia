@@ -1,19 +1,29 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 import {
+  MAX_QUICK_FILE_BYTES,
+  QUICK_FILE_TYPES,
   QUICK_SERVICE_LABELS,
   quickTicket,
+  sniffQuickFile,
+  type QuickFile,
+  type StaffQuickIntake,
   type PublicBranch,
   type QuickRegistrationInput,
   type StaffQuickRegistration,
   type quickRegistrationListQuerySchema,
   type quickRegistrationUpdateSchema,
 } from "@aevia/core";
-import { clinicBranches, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrations, writeAudit, type Db, type Tx } from "@aevia/db";
+import { clinicBranches, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrationFiles, quickRegistrations, writeAudit, type Db, type Tx } from "@aevia/db";
+import type { StorageProvider } from "../../storage";
 import { AuthError } from "../auth/otp";
 
 type Branch = typeof clinicBranches.$inferSelect;
 type Reg = typeof quickRegistrations.$inferSelect;
+type RegFile = typeof quickRegistrationFiles.$inferSelect;
+const fileView = (f: RegFile): QuickFile => ({ id: f.id, content_type: f.contentType as QuickFile["content_type"], bytes: f.bytes, created_at: f.createdAt.toISOString() });
+const REG_NOT_FOUND = () => new AuthError(404, "registration_not_found", "Pendaftaran ini belum ditemukan di klinik Anda.");
 
 const CLINIC_NOT_FOUND = () => new AuthError(404, "clinic_not_found", "Klinik yang Anda cari belum kami temukan. Periksa kembali tautan dari klinik Anda.");
 const BRANCH_NOT_FOUND = () => new AuthError(404, "branch_not_found", "Cabang ini belum tersedia. Silakan pilih cabang lain.");
@@ -46,7 +56,8 @@ export async function listPublicBranches(db: Db, slug: string): Promise<PublicBr
  * Tautkan pendaftaran ke kontak CRM (dicocokkan lewat nomor WhatsApp, lalu email).
  * Kontak baru mulai di fase `new` dengan sumber website/walk_in; kontak lama hanya ditambah tag cabang (fase tidak diubah).
  */
-async function linkContact(tx: Tx, cid: string, b: Branch, body: QuickRegistrationInput, now: Date): Promise<string> {
+type ContactInput = Pick<QuickRegistrationInput, "name" | "phone"> & { email?: string; utm?: Record<string, string>; source: "form" | "qr" | "staff" };
+async function linkContact(tx: Tx, cid: string, b: Branch, body: ContactInput, now: Date): Promise<string> {
   const tags = ["form-cepat", `cabang:${b.slug}`];
   const [byPhone] = await tx.select().from(contacts).where(eq(contacts.phone, body.phone));
   const byEmail = !byPhone && body.email ? (await tx.select().from(contacts).where(eq(contacts.email, body.email)))[0] : undefined;
@@ -74,7 +85,7 @@ async function linkContact(tx: Tx, cid: string, b: Branch, body: QuickRegistrati
       name: body.name,
       phone: body.phone,
       email: emailTaken ? null : (body.email ?? null),
-      source: b.kind === "online" ? "website" : body.source === "qr" ? "walk_in" : "website",
+      source: b.kind === "online" ? "website" : body.source === "form" ? "website" : "walk_in",
       sourceDetail: `Form Cepat · ${b.name}`,
       utm: body.utm ?? {},
       tags,
@@ -123,7 +134,7 @@ export async function submitQuickRegistration(db: Db, slug: string, body: QuickR
 
 type StaffCtx = { db: Db; clinicId: string; staffId: string; now: Date };
 
-const view = (r: Reg, b: Pick<Branch, "slug" | "name">): StaffQuickRegistration => ({
+const view = (r: Reg, b: Pick<Branch, "slug" | "name">, files: RegFile[] = []): StaffQuickRegistration => ({
   id: r.id,
   ticket: quickTicket(r.id),
   branch_slug: b.slug,
@@ -140,6 +151,7 @@ const view = (r: Reg, b: Pick<Branch, "slug" | "name">): StaffQuickRegistration 
   staff_note: r.staffNote,
   source: r.source,
   created_at: r.createdAt.toISOString(),
+  files: files.filter((f) => f.registrationId === r.id).map(fileView),
 });
 
 export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quickRegistrationListQuerySchema>) {
@@ -158,8 +170,10 @@ export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quic
       .where(and(branch ? eq(quickRegistrations.branchId, branch.id) : undefined, q.status ? eq(quickRegistrations.status, q.status) : undefined))
       .orderBy(desc(quickRegistrations.createdAt), desc(quickRegistrations.id))
       .limit(q.limit);
+    const ids = rows.map((x) => x.r.id);
+    const files = ids.length ? await tx.select().from(quickRegistrationFiles).where(inArray(quickRegistrationFiles.registrationId, ids)).orderBy(desc(quickRegistrationFiles.createdAt)) : [];
     return {
-      items: rows.map((x) => view(x.r, x)),
+      items: rows.map((x) => view(x.r, x, files)),
       summary: branches.map((b) => {
         const n = counts.find((k) => k.branchId === b.id);
         return { branch_slug: b.slug, branch_name: b.name, kind: b.kind, total: n?.total ?? 0, new: n?.fresh ?? 0 };
@@ -171,7 +185,7 @@ export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quic
 export async function updateQuickRegistration(c: StaffCtx, id: string, body: z.infer<typeof quickRegistrationUpdateSchema>) {
   return c.db.withTenant(c.clinicId, async (tx) => {
     const [before] = await tx.select().from(quickRegistrations).where(eq(quickRegistrations.id, id));
-    if (!before) throw new AuthError(404, "registration_not_found", "Pendaftaran ini belum ditemukan di klinik Anda.");
+    if (!before) throw REG_NOT_FOUND();
     const [row] = await tx
       .update(quickRegistrations)
       .set({ ...(body.status ? { status: body.status } : {}), ...(body.staff_note !== undefined ? { staffNote: body.staff_note } : {}), updatedAt: c.now })
@@ -188,8 +202,84 @@ export async function updateQuickRegistration(c: StaffCtx, id: string, body: z.i
     }
     await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.update", before: { status: before.status }, after: { status: row!.status, note_changed: body.staff_note !== undefined }, at: c.now });
     const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(eq(clinicBranches.id, row!.branchId));
-    return view(row!, b!);
+    const files = await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, id)).orderBy(desc(quickRegistrationFiles.createdAt));
+    return view(row!, b!, files);
   });
+}
+
+/**
+ * Form Cepat versi admin: admin mengisi nama, nomor, keluhan, cabang. Sumber `staff`, langsung berstatus
+ * "Sudah dihubungi" (pasien sedang berhadapan/menelepon admin), kontak CRM ditautkan seperti form publik.
+ */
+export async function staffQuickIntake(c: StaffCtx, body: StaffQuickIntake) {
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const [b] = await tx.select().from(clinicBranches).where(and(eq(clinicBranches.slug, body.branch), eq(clinicBranches.active, true)));
+    if (!b) throw BRANCH_NOT_FOUND();
+    const contactId = await linkContact(tx, c.clinicId, b, { name: body.name, phone: body.phone, source: "staff" }, c.now);
+    const [row] = await tx
+      .insert(quickRegistrations)
+      .values({
+        clinicId: c.clinicId,
+        branchId: b.id,
+        contactId,
+        name: body.name,
+        phone: body.phone,
+        service: "konsultasi-kulit",
+        complaint: body.complaint || null,
+        status: "contacted",
+        source: "staff",
+        createdAt: c.now,
+        updatedAt: c.now,
+      })
+      .returning();
+    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: row!.id, action: "quick_registration.create", after: { branch: b.slug, source: "staff" }, at: c.now });
+    return view(row!, b);
+  });
+}
+
+/** Tempel hasil analisa kulit (JPG/PNG/WebP/PDF ≤ 10 MB) ke pendaftaran. Jenis berkas dikenali dari isinya. */
+export async function attachQuickFile(c: StaffCtx & { storage: StorageProvider }, id: string, data: Uint8Array): Promise<QuickFile> {
+  if (!data.length) throw new AuthError(400, "empty_file", "Berkas kosong. Silakan pilih berkas lain.");
+  if (data.length > MAX_QUICK_FILE_BYTES) throw new AuthError(413, "file_too_large", "Ukuran berkas melebihi 10 MB. Silakan pilih berkas yang lebih kecil.");
+  const mime = sniffQuickFile(data);
+  if (!mime) throw new AuthError(415, "unsupported_type", "Format berkas belum didukung. Gunakan JPG, PNG, WebP, atau PDF.");
+  const fileId = randomUUID();
+  const key = `${c.clinicId}/form-cepat/${id}/${fileId}.${QUICK_FILE_TYPES[mime]}`;
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const [reg] = await tx.select({ id: quickRegistrations.id }).from(quickRegistrations).where(eq(quickRegistrations.id, id));
+    if (!reg) throw REG_NOT_FOUND();
+    await c.storage.put(key, data, mime);
+    try {
+      const [row] = await tx
+        .insert(quickRegistrationFiles)
+        .values({ id: fileId, clinicId: c.clinicId, registrationId: id, storageKey: key, contentType: mime, bytes: data.length, createdBy: c.staffId, createdAt: c.now })
+        .returning();
+      await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.file_attach", after: { file_id: fileId, content_type: mime, bytes: data.length }, at: c.now });
+      return fileView(row!);
+    } catch (e) {
+      await c.storage.remove(key);
+      throw e;
+    }
+  });
+}
+
+/** Isi berkas untuk staf klinik yang sama (dibuka lewat console, bukan tautan publik). */
+export async function readQuickFile(c: StaffCtx & { storage: StorageProvider }, fileId: string) {
+  const f = await c.db.withTenant(c.clinicId, async (tx) => (await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.id, fileId)))[0]);
+  const data = f ? await c.storage.read?.(f.storageKey) : null;
+  if (!f || !data) throw new AuthError(404, "file_not_found", "Berkas ini belum ditemukan.");
+  return { data, contentType: f.contentType };
+}
+
+export async function removeQuickFile(c: StaffCtx & { storage: StorageProvider }, fileId: string) {
+  const key = await c.db.withTenant(c.clinicId, async (tx) => {
+    const [f] = await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.id, fileId));
+    if (!f) throw new AuthError(404, "file_not_found", "Berkas ini belum ditemukan.");
+    await tx.delete(quickRegistrationFiles).where(eq(quickRegistrationFiles.id, fileId));
+    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: f.registrationId, action: "quick_registration.file_remove", before: { file_id: fileId }, at: c.now });
+    return f.storageKey;
+  });
+  await c.storage.remove(key);
 }
 
 export const serviceLabel = (s: keyof typeof QUICK_SERVICE_LABELS) => QUICK_SERVICE_LABELS[s];

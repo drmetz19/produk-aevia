@@ -136,7 +136,7 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
   await app.register(planRoutes, { ctx, llm });
   await app.register(settingsRoutes, { ctx, storage: files, llmAvailable: () => Boolean(provider || anthropicApiKey) });
   await app.register(progressRoutes, { ctx });
-  await app.register(branchRoutes, { ctx });
+  await app.register(branchRoutes, { ctx, storage: files });
   await app.register(integrationRoutes, { ctx, fetchFn, rateLimit, cronSecret, encryptionKey: encKey });
 
   return app;

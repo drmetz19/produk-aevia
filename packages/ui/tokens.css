@@ -1,27 +1,29 @@
-/* Token Aevia Konsult / Clinical Sanctuary (desain-terkunci). --brand-* ditimpa per klinik (whitelabel). */
+/* Token AEVIA Consult (brand guideline navy/copper, desain-terkunci). --brand-* ditimpa per klinik (whitelabel). */
 :root {
-  --aevia-navy: #0f172a;
-  --aevia-copper: #0e7490; /* deep cyan: primer (tombol, link, aktif, fokus) */
-  --aevia-deep: #0f172a;
-  --aevia-ivory: #f8fafc;
-  --aevia-sand: #f1f5f9;
-  --aevia-slate: #64748b;
-  --aevia-body: #475569;
+  /* AEVIA Brand Identity Guideline: navy 60 · ivory/sand 30 · copper 10. */
+  --aevia-navy: #0b1f3a;
+  --aevia-copper: #c9825a; /* aksen: garis, ikon, highlight — bukan teks kecil */
+  --aevia-copper-ink: #9a5a35; /* teks/link copper, ≥4.5:1 di ivory & putih */
+  --aevia-deep: #071426;
+  --aevia-ivory: #f7f4ef;
+  --aevia-sand: #e9ddd2;
+  --aevia-slate: #697386;
+  --aevia-body: #4a5568;
   --aevia-white: #ffffff;
-  --aevia-border: #e2e8f0;
-  --aevia-border-strong: #cbd5e1;
-  --aevia-glow: #06b6d4; /* aksen grafis: hanya ikon/garis/grafik */
+  --aevia-border: #e6ded4;
+  --aevia-border-strong: #d4c6b6;
+  --aevia-glow: #e8b48f; /* copper terang untuk latar gelap */
 
   --brand-primary: var(--aevia-navy);
   --brand-accent: var(--aevia-copper);
-  --brand-accent-ink: #0e7490; /* ≥4.5:1 di #F8FAFC dan putih */
+  --brand-accent-ink: var(--aevia-copper-ink);
   --brand-dark: var(--aevia-deep);
   --brand-bg: var(--aevia-ivory);
   --brand-soft: var(--aevia-sand);
   --brand-surface: var(--aevia-white);
   --brand-accent-light: var(--aevia-glow);
-  /* Tombol primer: cyan pada cobrand; whitelabel menimpanya dengan warna primer klinik (lihat brandStyle). */
-  --brand-primary-action: #0e7490;
+  /* Tombol primer: navy pada cobrand; whitelabel menimpanya dengan warna primer klinik (lihat brandStyle). */
+  --brand-primary-action: var(--aevia-navy);
 
   --status-success: #047857;
   --status-success-bg: #d1fae5;
@@ -33,22 +35,24 @@
   --status-internal-bg: #eef2ff;
   --status-internal-border: #c7d2fe;
 
-  --radius-sm: 8px; /* tombol, input, chip */
-  --radius-md: 8px;
-  --radius-lg: 16px; /* kartu */
-  --radius-pill: 9999px; /* hanya badge status / avatar */
-  --shadow-soft: none; /* kartu = border 1px, tanpa shadow */
-  --shadow-hover: 0 4px 6px -1px rgba(15, 23, 42, 0.05);
+  --radius-sm: 10px; /* tombol, input, chip */
+  --radius-md: 10px;
+  --radius-lg: 20px; /* kartu */
+  --radius-pill: 9999px;
+  --shadow-soft: 0 1px 2px rgba(11, 31, 58, 0.04), 0 8px 24px -12px rgba(11, 31, 58, 0.12);
+  --shadow-hover: 0 2px 4px rgba(11, 31, 58, 0.06), 0 16px 32px -16px rgba(11, 31, 58, 0.22);
   --gutter: 16px;
 
-  --font-serif: "Plus Jakarta Sans", system-ui, sans-serif; /* serif tidak dipakai lagi: diarahkan ke Plus Jakarta Sans */
-  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-serif: "DM Serif Display", Georgia, serif; /* judul editorial */
+  --font-sans: "Manrope", system-ui, sans-serif; /* UI & isi */
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
   h1 {
-    font-weight: 700;
+    font-family: var(--font-serif);
+    font-weight: 400;
+    letter-spacing: -0.01em;
   }
   h2,
   h3 {

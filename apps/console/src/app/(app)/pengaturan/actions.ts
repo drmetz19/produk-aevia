@@ -253,3 +253,27 @@ export async function updateQuickRegistration(_p: SettingsState, fd: FormData): 
   const r = await call("PATCH", `/v1/staff/quick-registrations/${str(fd, "id")}`, { status: str(fd, "status"), staff_note: note || null });
   return done(r, "Pendaftaran diperbarui.", "/pendaftaran");
 }
+
+/** Form Cepat versi admin: nama, nomor WhatsApp, keluhan, cabang. */
+export async function staffQuickIntake(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const complaint = str(fd, "complaint");
+  const r = await call("POST", "/v1/staff/quick-registrations", { branch: str(fd, "branch"), name: str(fd, "name"), phone: str(fd, "phone"), ...(complaint ? { complaint } : {}) });
+  if (!r.ok) return { error: r.error, problems: r.problems };
+  revalidatePath("/pendaftaran");
+  revalidatePath("/beranda");
+  return { ok: `Tercatat: ${String(r.data.name ?? "")} (${String(r.data.ticket ?? "")}). Tempel hasil analisa kulit di kartunya di bawah.` };
+}
+
+/** Tempel hasil analisa kulit (gambar/PDF) ke pendaftaran. */
+export async function attachQuickFile(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const f = await fileOf(fd, "file");
+  if (!f) return { error: "Pilih berkas hasil analisa dulu (JPG, PNG, WebP, atau PDF)." };
+  if (f.data.byteLength > 10 * 1024 * 1024) return { error: "Ukuran berkas melebihi 10 MB." };
+  const r = await call("POST", `/v1/staff/quick-registrations/${str(fd, "id")}/files`, undefined, f);
+  return done(r, "Hasil analisa terlampir.", "/pendaftaran");
+}
+
+export async function removeQuickFile(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const r = await call("DELETE", `/v1/staff/quick-registration-files/${str(fd, "file_id")}`);
+  return done(r, "Berkas dihapus.", "/pendaftaran");
+}

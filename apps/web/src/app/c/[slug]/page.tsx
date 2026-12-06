@@ -52,7 +52,7 @@ export default async function ClinicLanding({ params }: Props) {
             <p className="reveal inline-flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-copper-ink">
               <span aria-hidden="true" className="h-px w-8 bg-copper" />{eyebrow}
             </p>
-            <h1 style={{ "--d": 1 } as React.CSSProperties} className="reveal mt-4 max-w-3xl text-[28px] font-bold leading-9 text-navy sm:text-4xl sm:leading-[44px] md:text-5xl md:leading-[56px]">
+            <h1 style={{ "--d": 1 } as React.CSSProperties} className="reveal mt-4 max-w-3xl text-[28px] leading-9 text-navy sm:text-4xl sm:leading-[44px] md:text-5xl md:leading-[56px]">
               Pendampingan kesehatan yang <em className="not-italic text-copper-ink">tenang</em>, terarah, dan personal.
             </h1>
             <p style={{ "--d": 2 } as React.CSSProperties} className="reveal mt-5 max-w-xl text-base text-body sm:text-lg">

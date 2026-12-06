@@ -528,3 +528,15 @@ export const quickRegistrations = pgTable("quick_registrations", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Berkas hasil analisa kulit (gambar/PDF) yang ditempel admin ke pendaftaran Form Cepat. Isi berkas di R2 (key per klinik). */
+export const quickRegistrationFiles = pgTable("quick_registration_files", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clinicId: uuid("clinic_id").notNull().references(() => clinics.id, { onDelete: "cascade" }),
+  registrationId: uuid("registration_id").notNull().references(() => quickRegistrations.id, { onDelete: "cascade" }),
+  storageKey: text("storage_key").notNull(),
+  contentType: text("content_type").notNull(),
+  bytes: integer("bytes").notNull(),
+  createdBy: uuid("created_by").references(() => staff.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

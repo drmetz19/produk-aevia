@@ -68,8 +68,12 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [x] Console → **Pendaftaran cabang**: filter per cabang/status, tombol WhatsApp, ubah status (lead CRM maju ke "contacted")
 - [x] Simulasi uji: `pnpm --filter @aevia/api simulasi:cabang [jumlah-per-cabang]` (database sementara, aman) + 6 tes otomatis
 - [x] Alamat sementara = nama cabang (keputusan dr. Metz 2026-12-06)
+- [x] Tampilan baru sesuai Brand Guideline AEVIA (navy/copper, DM Serif Display + Manrope, monogram AV, "Program by AEVIA") — console & web pasien
+- [x] Console: form singkat admin (cabang, nama, WhatsApp, keluhan) + tautan langsung per cabang (salin/buka/bagikan)
+- [x] Hasil analisa kulit (gambar/PDF ≤ 10 MB) dikirim langsung ke pendaftaran; migrasi 0020 sudah di Neon, uji R2 produksi lulus
+- [ ] Hapus pendaftaran uji "Uji Sistem AEVIA" (Cibadak) bersama akun uji sebelum go-live
 - [ ] Nomor WhatsApp, alamat lengkap, jam buka tiap cabang — tombol "Chat cabang" muncul setelah WA diisi
-- [ ] Terapkan migrasi 0019 ke produksi (`pnpm db:migrate`) — sebelum/bersamaan dengan pindah database
+- [x] Migrasi 0019 & 0020 sudah di Neon produksi
 - [ ] Cetak QR per cabang untuk meja resepsionis
 - [ ] (Lanjutan) kelola cabang dari console Pengaturan
 
