@@ -1,0 +1,17 @@
+// Console AEVIA (Next.js lewat OpenNext) di Cloudflare Workers. Lihat plans/prd-ekosistem-neon.md (Fase 4).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aevia-console",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+  "routes": [{ "pattern": "console.aevia.biz.id", "custom_domain": true }],
+  "workers_dev": true,
+  "vars": {
+    "API_URL": "https://api.aevia.biz.id",
+    "API_PUBLIC_URL": "https://api.aevia.biz.id",
+    "WEB_PUBLIC_URL": "https://aevia.biz.id"
+  }
+}

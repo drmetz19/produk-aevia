@@ -11,7 +11,7 @@
 | Fase 1 — Database AEVIA di Neon | 🟡 Struktur siap (project `aevia`, 22 migrasi, RLS teruji). Sisa: sambungkan API ke Neon lewat Hyperdrive (dibantu Dokter), isi konfigurasi DrMetz (baru, tanpa salin dari Supabase) |
 | Fase 2 — API AEVIA ke Cloudflare Workers | ✅ Live di https://api.aevia.biz.id (cadangan: aevia-api.projectcuan15.workers.dev). Diuji langsung: health 200, OpenAPI 100 path, 404, query ke Neon via Hyperdrive (~0,26 dtk). Secret Mailketing terpasang sebagai Secret oleh Dokter. Sisa: uji login OTP setelah data DrMetz diisi |
 | Fase 3 — Foto ke R2, tugas terjadwal ke Cron Triggers | ✅ Cron tiap menit jalan di produksi; unggah ke R2 teruji di produksi (hasil analisa kulit Form Cepat) |
-| Fase 4 — Web pasien & console ke Workers | ⬜ Belum mulai |
+| Fase 4 — Web pasien & console ke Workers | 🟡 Kode siap (OpenNext, Next 16.5). Diuji di runtime Worker lokal: alur QR console + pendaftaran pasien lulus. Menunggu izin deploy ke `console.aevia.biz.id` & `aevia.biz.id` |
 | Fase 5 — Konektor ekosistem (KlinikSistem, BeautyCode) | ⬜ Belum mulai (kontrak API sudah ada di `docs/integrasi/`) |
 | Fase 6 — Go-live, arsipkan Supabase & Vercel lama | ⬜ Belum mulai |
 
@@ -19,6 +19,7 @@
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 2026-12-06 | **Fase 4 dimulai: console & web pasien ke Cloudflare Workers** (Dokter: lepas dari Vercel). Next.js dinaikkan 16.3.8 → 16.5.0 (syarat adapter OpenNext Cloudflare ≥ 16.4.5), `@opennextjs/cloudflare` 1.20.20 + `wrangler.jsonc` per aplikasi: Worker `aevia-console` → `console.aevia.biz.id`, `aevia-web` → `aevia.biz.id` + `www`. Ukuran bundel ±1,2 MB gzip per Worker. IP klien dibaca dari `cf-connecting-ip`. Uji di `wrangler dev`: Form Cepat foto + QR + unggah dari HP, dan pendaftaran pasien publik lulus. Tes 14/14. |
 | 2026-12-06 | **Form Cepat: foto langsung atau QR unggah dari HP** (permintaan Dokter). Admin memilih salah satu saat mendaftarkan pasien: (1) unggah hingga 10 foto wajah langsung di form (dikompres otomatis), atau (2) QR yang dibuat otomatis, discan dari HP/tablet skin analyzer, lalu foto masuk ke pendaftaran itu tanpa login. QR juga bisa dibuat dari kartu pendaftar yang sudah ada. Tautan berlaku 2 jam, hanya hash token yang disimpan, unggah publik dibatasi per IP, nama pasien disingkat di halaman HP. Migrasi `0022_upload_links` (tabel `quick_upload_links`). Tes 14/14 tugas lulus; diuji lokal ujung ke ujung. Atas izin Dokter: migrasi 0022 dijalankan di Neon (RLS aktif, hanya pemilik DB) dan Worker di-deploy (versi 749906c8). Uji produksi: health 200, token palsu 404, buat QR tanpa sesi 401. |
 | 2026-12-06 | Hasil analisa tahap 1 (zoom, anotasi, keterangan, catatan, template rekomendasi, seri 10 foto, kompres otomatis). Migrasi 0021 diterapkan ke Neon; Worker tahap 1 live di api.aevia.biz.id. |
 | 2026-12-06 | Keputusan awal: Cloudflare D1, tanpa Neon. Fondasi D1 dibangun (commit 9e2aedc). |

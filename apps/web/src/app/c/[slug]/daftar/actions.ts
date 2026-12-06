@@ -38,7 +38,7 @@ export async function submitQuickForm(_prev: QuickFormState, fd: FormData): Prom
     ...(fd.get("website") ? { website: String(fd.get("website")) } : {}),
   };
   const h = await headers();
-  const clientIp = (h.get("x-forwarded-for") ?? h.get("x-real-ip") ?? "").split(",")[0]!.trim();
+  const clientIp = (h.get("cf-connecting-ip") ?? h.get("x-forwarded-for") ?? h.get("x-real-ip") ?? "").split(",")[0]!.trim();
   try {
     const res = await fetch(`${API_URL}/v1/clinics/${slug}/quick-registrations`, {
       method: "POST",

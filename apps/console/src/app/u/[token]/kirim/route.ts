@@ -8,7 +8,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return Response.json({ message: "Tautan unggah tidak dikenal." }, { status: 404 });
   const type = (req.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
   if (!TYPES.has(type)) return Response.json({ message: "Format belum didukung. Gunakan JPG, PNG, WebP, atau PDF." }, { status: 415 });
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0]!.trim();
+  const ip = (req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for") ?? "").split(",")[0]!.trim();
   const res = await fetch(`${API_URL}/v1/upload-links/${token}/files`, {
     method: "POST",
     cache: "no-store",

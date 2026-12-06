@@ -7,14 +7,18 @@
     "build": "next build",
     "start": "next start -p 3001",
     "typecheck": "next typegen && tsc -p .",
-    "test": "echo \"console: stub\""
+    "test": "echo \"console: stub\"",
+    "build:cf": "opennextjs-cloudflare build",
+    "preview:cf": "opennextjs-cloudflare preview",
+    "deploy:cf": "opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@aevia/core": "workspace:*",
     "@aevia/ui": "workspace:*",
+    "@opennextjs/cloudflare": "1.20.20",
     "@types/qrcode": "^1.5.6",
     "lucide-react": "1.51.0",
-    "next": "16.3.8",
+    "next": "16.5.0",
     "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -26,6 +30,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "tailwindcss": "4.3.3",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "wrangler": "^4.171.0"
   }
 }

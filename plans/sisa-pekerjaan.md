@@ -76,6 +76,9 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [ ] Hasil analisa tahap 2: before–after (slider & berdampingan) antar tanggal
 - [x] Form Cepat: unggah ≤ 10 foto wajah langsung di form, atau QR otomatis untuk unggah dari HP/tablet tanpa login (berlaku 2 jam); tombol "QR unggah dari HP" juga di kartu pendaftar
 - [x] Migrasi `0022_upload_links` di Neon + Worker live (izin Dokter 2026-12-06, versi 749906c8)
+- [x] Fase 4 kode: console & web di Workers (OpenNext), lulus uji `wrangler dev`
+- [ ] Deploy `aevia-console` (console.aevia.biz.id) & `aevia-web` (aevia.biz.id, www) — butuh izin Dokter
+- [ ] Setelah domain Cloudflare jalan: hapus/arsipkan project Vercel + `vercel.json`
 - [ ] Dokter coba QR di produksi: daftar pasien → "QR — unggah dari HP" → scan dengan HP
 - [ ] Tahap 3: pasien melihat hasil analisanya sendiri di member area (permintaan Dokter 2026-12-06)
 - [ ] Logo masing-masing klinik tampil di console & tampilan hasil analisa, berdampingan dengan "program by AEVIA"
