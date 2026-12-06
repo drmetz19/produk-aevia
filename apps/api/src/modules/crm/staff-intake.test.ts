@@ -6,7 +6,7 @@ import { buildApp } from "../../app";
 
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
-const clock = new Date("2026-12-06T03:00:00Z");
+let clock = new Date("2026-12-06T03:00:00Z");
 const sent: { email: string; code: string }[] = [];
 const code = (e: string) => [...sent].reverse().find((m) => m.email === e)!.code;
 
@@ -94,6 +94,7 @@ describe("Form Pasien Baru (staf console)", () => {
   });
 
   it("daftar: terbaru di atas, bisa dicari nomor; klinik lain tidak melihatnya", async () => {
+    clock = new Date(clock.getTime() + 60_000);
     await call("POST", "/v1/staff/contacts", adminA, form({ name: "Budi", phone: "0857 2222 3333", email: "", source: "whatsapp", concerns: ["body"] }));
     const list = (await call("GET", "/v1/staff/contacts", pro)).json().contacts;
     expect(list[0].name).toBe("Budi");

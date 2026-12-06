@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { emailSchema, phoneSchema } from "./crm";
+import { contactEmailSchema, contactPhoneSchema } from "./crm";
 
 /**
  * Form Pasien Baru (admin klinik, dari HP): hampir semua isian berupa pilihan tap.
@@ -74,11 +74,25 @@ export const contactIntakeSchema = z.object({
 });
 export type ContactIntake = z.infer<typeof contactIntakeSchema>;
 
+/** Bentuk keluaran (respons API): tanpa transform/default supaya serializer respons bisa memakainya. */
+export const contactIntakeViewSchema = z.object({
+  concerns: z.array(z.string()),
+  duration: z.string().nullable(),
+  severity: z.number().nullable(),
+  treatments: z.array(z.string()),
+  goals: z.array(z.string()),
+  program_id: z.string().nullable(),
+  program_name: z.string().nullable(),
+  recorded_by: z.string().nullable(),
+  recorded_at: z.string().nullable(),
+  consent_recorded: z.boolean(),
+});
+
 /** POST /v1/staff/contacts — isi Form Pasien Baru. */
 export const newPatientIntakeSchema = z.object({
   name: z.string().trim().min(2, { message: "Isi nama pasien." }).max(120),
-  phone: phoneSchema,
-  email: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), emailSchema.optional()),
+  phone: contactPhoneSchema,
+  email: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), contactEmailSchema.optional()),
   source: z.enum(vals(INTAKE_SOURCES), { error: "Pilih dari mana pasien datang." }),
   concerns: contactIntakeSchema.shape.concerns,
   duration: contactIntakeSchema.shape.duration,
@@ -102,7 +116,7 @@ export const staffContactSchema = z.object({
   stage: z.string(),
   stage_label: z.string(),
   notes: z.string().nullable(),
-  intake: contactIntakeSchema.nullable(),
+  intake: contactIntakeViewSchema.nullable(),
   created_at: z.string(),
 });
 export type StaffContact = z.infer<typeof staffContactSchema>;
@@ -117,7 +131,7 @@ export const staffStageBodySchema = z
   .refine((v) => v.stage !== "lost" || v.lost_reason, { message: "Tulis alasan singkat kenapa pasien tidak lanjut.", path: ["lost_reason"] });
 
 /** Ringkasan intake yang dibaca manusia (kartu dokter & daftar admin). */
-export function intakeLines(i: ContactIntake): { label: string; value: string }[] {
+export function intakeLines(i: z.infer<typeof contactIntakeViewSchema>): { label: string; value: string }[] {
   const out: { label: string; value: string }[] = [{ label: "Keluhan utama", value: i.concerns.map((c) => labelOf(INTAKE_CONCERNS, c)).join(", ") }];
   if (i.duration) out.push({ label: "Sejak", value: labelOf(INTAKE_DURATIONS, i.duration) });
   if (i.severity) out.push({ label: "Seberapa mengganggu", value: `${i.severity} dari 10` });
