@@ -66,6 +66,9 @@ export default async function ClinicLanding({ params }: Props) {
               <Link href={`/c/${clinic.slug}/masuk`} className={btnGhost}>
                 Masuk
               </Link>
+              <Link href={`/c/${clinic.slug}/daftar`} className="text-[15px] font-semibold text-navy underline underline-offset-4 sm:ml-2">
+                Daftar cepat tanpa akun
+              </Link>
             </div>
             <p className="reveal mt-6 text-[13px] font-medium text-slate" style={{ "--d": 4 } as React.CSSProperties}>
               Hasil assessment bukan diagnosis. Setiap rencana ditinjau dan disetujui profesional klinik.

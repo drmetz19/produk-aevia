@@ -246,3 +246,10 @@ export async function syncBeautycode(): Promise<SettingsState> {
   revalidatePath("/pengaturan/integrasi");
   return d.ok ? { ok: d.message } : { error: d.message };
 }
+
+/** Form Cepat: ubah status/catatan pendaftaran (profesional & admin klinik). */
+export async function updateQuickRegistration(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const note = str(fd, "staff_note");
+  const r = await call("PATCH", `/v1/staff/quick-registrations/${str(fd, "id")}`, { status: str(fd, "status"), staff_note: note || null });
+  return done(r, "Pendaftaran diperbarui.", "/pendaftaran");
+}

@@ -32,6 +32,7 @@ import { reencryptWebhookSecrets, resolveEncryptionKey } from "./modules/integra
 import { ClaudeProvider } from "./modules/llm/claude";
 import { createLlmEngine } from "./modules/llm/engine";
 import { integrationRoutes } from "./modules/integrations/routes";
+import { branchRoutes } from "./modules/branches/routes";
 import type { RateLimitConfig } from "./modules/integrations/rate-limit";
 
 export interface AppDeps {
@@ -150,6 +151,7 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
   await app.register(planRoutes, { ctx, llm });
   await app.register(settingsRoutes, { ctx, storage: files, llmAvailable: () => Boolean(provider || anthropicApiKey) });
   await app.register(progressRoutes, { ctx });
+  await app.register(branchRoutes, { ctx });
   await app.register(integrationRoutes, { ctx, fetchFn, rateLimit, cronSecret, encryptionKey: encKey });
 
   return app;

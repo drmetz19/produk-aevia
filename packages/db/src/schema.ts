@@ -1,4 +1,4 @@
-import { bigint, boolean, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, date, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 export const clinics = pgTable("clinics", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -487,3 +487,44 @@ export const voucherRedemptions = pgTable(
   },
   (t) => [unique().on(t.voucherId, t.patientId)],
 );
+
+/** Cabang/lokasi layanan di bawah satu klinik (mis. DrMetz Bhayangkara, Cibadak, DrMetz & Go online). */
+export const clinicBranches = pgTable(
+  "clinic_branches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clinicId: uuid("clinic_id").notNull().references(() => clinics.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    kind: text("kind", { enum: ["offline", "online"] }).notNull().default("offline"),
+    address: text("address"),
+    whatsapp: text("whatsapp"),
+    mapsUrl: text("maps_url"),
+    hours: text("hours"),
+    active: boolean("active").notNull().default(true),
+    sort: integer("sort").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique().on(t.clinicId, t.slug)],
+);
+
+/** Form Cepat: pendaftaran singkat tanpa login, per cabang. Ditautkan ke kontak CRM lewat nomor WhatsApp. */
+export const quickRegistrations = pgTable("quick_registrations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clinicId: uuid("clinic_id").notNull().references(() => clinics.id, { onDelete: "cascade" }),
+  branchId: uuid("branch_id").notNull().references(() => clinicBranches.id),
+  contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+  phone: text("phone").notNull(),
+  email: text("email"),
+  service: text("service").notNull(),
+  complaint: text("complaint"),
+  preferredDate: date("preferred_date"),
+  preferredTime: text("preferred_time", { enum: ["pagi", "siang", "sore", "malam"] }),
+  status: text("status", { enum: ["new", "contacted", "booked", "done", "cancelled"] }).notNull().default("new"),
+  staffNote: text("staff_note"),
+  source: text("source", { enum: ["form", "qr", "staff", "simulation"] }).notNull().default("form"),
+  utm: jsonb("utm").$type<Record<string, string>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

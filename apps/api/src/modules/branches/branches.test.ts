@@ -1,0 +1,94 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
+import { createDb, seed, type Db } from "@aevia/db";
+import type { MailMessage } from "../auth/otp-sender";
+import { buildApp } from "../../app";
+import { runBranchSimulation } from "../../simulation/branches";
+
+let db: Db;
+let app: Awaited<ReturnType<typeof buildApp>>;
+const clock = new Date("2026-12-06T03:00:00Z");
+const sent: { email: string; code: string }[] = [];
+const SECRET = "test-secret-test-secret-test-secret-123";
+
+beforeAll(async () => {
+  db = await createDb();
+  await db.migrate();
+  await seed(db);
+  app = await buildApp({ db, jwtSecret: SECRET, now: () => clock, anthropicApiKey: "", otpSender: { send: async (m: MailMessage) => void (m.code && sent.push({ email: m.email, code: m.code })) } });
+});
+afterAll(async () => {
+  await app.close();
+  await db.close();
+});
+
+async function staff(email: string) {
+  await app.inject({ method: "POST", url: "/v1/staff/auth/otp", payload: { email } });
+  const code = [...sent].reverse().find((m) => m.email === email)!.code;
+  return (await app.inject({ method: "POST", url: "/v1/staff/auth/verify", payload: { email, code } })).json().token as string;
+}
+const form = (o: Record<string, unknown> = {}) => ({ branch: "bhayangkara", name: "Uji Satu", phone: "0812 1111 2222", service: "konsultasi-kulit", consent_contact: true, ...o });
+const post = (slug: string, payload: object, ip = "1.1.1.1") => app.inject({ method: "POST", url: `/v1/clinics/${slug}/quick-registrations`, payload, remoteAddress: ip });
+
+describe("cabang & Form Cepat", () => {
+  it("daftar cabang publik DrMetz: Bhayangkara, Cibadak, DrMetz & Go (online)", async () => {
+    const r = await app.inject({ method: "GET", url: "/v1/clinics/drmetz/branches" });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().branches.map((b: { slug: string; kind: string }) => `${b.slug}:${b.kind}`)).toEqual(["bhayangkara:offline", "cibadak:offline", "drmetz-and-go:online"]);
+    expect((await app.inject({ method: "GET", url: "/v1/clinics/tidak-ada/branches" })).statusCode).toBe(404);
+  });
+
+  it("kirim form → tiket, kontak CRM baru (fase new, tag cabang), nomor dinormalisasi; audit tanpa PII", async () => {
+    const r = await post("drmetz", form({ email: "Uji1@Contoh.com", source: "qr" }));
+    expect(r.statusCode).toBe(201);
+    const body = r.json();
+    expect(body.ticket).toMatch(/^FC-[0-9A-F]{6}$/);
+    expect(body.branch.name).toBe("DrMetz Bhayangkara");
+    const c = (await db.db.execute(sql`SELECT c.phone, c.email, c.stage, c.source, c.tags FROM contacts c JOIN quick_registrations q ON q.contact_id = c.id WHERE q.id = ${body.id}`)) as unknown as { rows: { phone: string; email: string; stage: string; source: string; tags: string[] }[] };
+    expect(c.rows[0]).toMatchObject({ phone: "6281211112222", email: "uji1@contoh.com", stage: "new", source: "walk_in" });
+    expect(c.rows[0]!.tags).toEqual(["form-cepat", "cabang:bhayangkara"]);
+    const a = (await db.db.execute(sql`SELECT after FROM audit_logs WHERE entity_id = ${body.id}`)) as unknown as { rows: { after: Record<string, unknown> }[] };
+    expect(JSON.stringify(a.rows)).not.toContain("6281211112222");
+  });
+
+  it("isian tidak sesuai ditolak; cabang klinik lain tidak bisa dipakai", async () => {
+    expect((await post("drmetz", form({ phone: "abc" }))).statusCode).toBe(400);
+    expect((await post("drmetz", form({ consent_contact: false }))).statusCode).toBe(400);
+    expect((await post("drmetz", form({ website: "x" }))).statusCode).toBe(400);
+    expect((await post("drmetz", form({ branch: "studio-utama" }))).statusCode).toBe(404); // cabang milik demo-partner
+  });
+
+  it("staf hanya melihat pendaftaran kliniknya; ubah status memajukan lead CRM ke contacted", async () => {
+    const lumina = await staff("admin@demo-partner.test");
+    await post("demo-partner", form({ branch: "studio-utama", phone: "0813 9999 0000" }), "2.2.2.2");
+    const lp = (await app.inject({ method: "GET", url: "/v1/staff/quick-registrations", headers: { authorization: `Bearer ${lumina}` } })).json();
+    expect(lp.items.every((x: { branch_slug: string }) => x.branch_slug === "studio-utama")).toBe(true);
+    expect(lp.summary.map((s: { branch_slug: string }) => s.branch_slug)).toEqual(["studio-utama"]);
+
+    const dr = await staff("dr.metz@drmetz.test");
+    const list = (await app.inject({ method: "GET", url: "/v1/staff/quick-registrations?branch=bhayangkara", headers: { authorization: `Bearer ${dr}` } })).json();
+    const item = list.items[0];
+    // klinik lain tidak bisa mengubah
+    expect((await app.inject({ method: "PATCH", url: `/v1/staff/quick-registrations/${item.id}`, headers: { authorization: `Bearer ${lumina}` }, payload: { status: "done" } })).statusCode).toBe(404);
+    const up = await app.inject({ method: "PATCH", url: `/v1/staff/quick-registrations/${item.id}`, headers: { authorization: `Bearer ${dr}` }, payload: { status: "contacted", staff_note: "Sudah WA" } });
+    expect(up.statusCode).toBe(200);
+    expect(up.json()).toMatchObject({ status: "contacted", staff_note: "Sudah WA" });
+    const st = (await db.db.execute(sql`SELECT stage FROM contacts WHERE id = ${item.contact_id}`)) as unknown as { rows: { stage: string }[] };
+    expect(st.rows[0]!.stage).toBe("contacted");
+    expect((await app.inject({ method: "GET", url: "/v1/staff/quick-registrations" })).statusCode).toBe(401);
+  });
+
+  it("pagar anti-spam: lebih dari 10 kiriman dari satu IP → 429", async () => {
+    let last = 0;
+    for (let i = 0; i < 11; i++) last = (await post("drmetz", form({ phone: `0857 0000 ${String(1000 + i)}` }), "9.9.9.9")).statusCode;
+    expect(last).toBe(429);
+  });
+
+  it("simulasi 3 cabang: semua terkirim, ganda digabung, isian salah ditolak", async () => {
+    const r = await runBranchSimulation(app, { clinic: "drmetz", staffToken: await staff("admin@drmetz.test"), perBranch: 4 });
+    expect(r.submitted).toBe(13);
+    expect(r.rejected.map((x) => x.status)).toEqual([400, 404, 400, 400]);
+    expect(r.duplicatesMerged).toBeGreaterThanOrEqual(1);
+    expect(r.perBranch.map((b) => b.branch)).toEqual(["bhayangkara", "cibadak", "drmetz-and-go"]);
+  });
+});

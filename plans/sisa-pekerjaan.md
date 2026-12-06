@@ -1,4 +1,4 @@
-# Sisa pekerjaan — AEVIA (per 2026-10-23)
+# Sisa pekerjaan — AEVIA (per 2026-10-23, diperbarui 2026-12-06)
 
 Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Vercel aevia-web/api/console), belum ada pasien sungguhan.
 
@@ -59,6 +59,23 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 
 - [ ] 33 foreign key tanpa indeks penutup (mayoritas `clinic_id`) — tambahkan bila query/hapus mulai lambat
 - [ ] 13 indeks "belum terpakai" — wajar karena belum ada trafik; tinjau ulang setelah 1–2 bulan pemakaian
+
+## I. Cabang + Form Cepat (2026-12-06)
+
+- [x] Migrasi `0019_branches_quick_form`: tabel `clinic_branches` + `quick_registrations` (RLS per klinik); cabang DrMetz otomatis dibuat: **DrMetz Bhayangkara**, **DrMetz Cibadak**, **DrMetz & Go (Online)**
+- [x] Web pasien `/c/drmetz/daftar` — Form Cepat tanpa login (pilih cabang, nama, WA, layanan, jadwal); tautan QR per cabang `/c/drmetz/daftar?cabang=bhayangkara&via=qr`
+- [x] Pendaftar otomatis jadi kontak CRM (dicocokkan lewat nomor WA, tag `cabang:<slug>`); pendaftaran ganda digabung
+- [x] Console → **Pendaftaran cabang**: filter per cabang/status, tombol WhatsApp, ubah status (lead CRM maju ke "contacted")
+- [x] Simulasi uji: `pnpm --filter @aevia/api simulasi:cabang [jumlah-per-cabang]` (database sementara, aman) + 6 tes otomatis
+- [ ] Isi alamat, nomor WhatsApp, jam buka tiap cabang (sementara via SQL: `UPDATE clinic_branches SET address=…, whatsapp='62…', hours=… WHERE slug='bhayangkara'`) — tombol "Chat cabang" muncul setelah WA diisi
+- [ ] Terapkan migrasi 0019 ke produksi (`pnpm db:migrate`) — sebelum/bersamaan dengan pindah database
+- [ ] Cetak QR per cabang untuk meja resepsionis
+- [ ] (Lanjutan) kelola cabang dari console Pengaturan
+
+## J. Pindah database — lihat docs/migrasi-database.md
+
+- [ ] Keputusan: **Neon** (rekomendasi; RLS & trigger tetap) vs Cloudflare D1 (tulis ulang lapisan data, isolasi RLS hilang)
+- [ ] Buat project Neon Singapura + branch staging, jalankan migrasi & tes isolasi, pindah data, ganti `DATABASE_URL`, region Vercel `icn1` → `sin1`
 
 ## H. Di luar cakupan MVP (roadmap)
 

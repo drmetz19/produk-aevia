@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { DEFAULT_SKIN_PARAMETERS } from "@aevia/core";
 import type { Db } from "./client";
-import { clinics, clinicSettings, platformAdmins, programs, staff, vouchers } from "./schema";
+import { clinicBranches, clinics, clinicSettings, platformAdmins, programs, staff, vouchers } from "./schema";
 
 export async function seed({ db }: Pick<Db, "db">) {
   await db
@@ -111,6 +111,19 @@ export async function seed({ db }: Pick<Db, "db">) {
       if (mine.length) await tx.insert(programs).values(mine).onConflictDoNothing();
       // Voucher demo (semua program, kuota 50) agar alur voucher bisa dicoba/diuji.
       if (c.slug === "drmetz") await tx.insert(vouchers).values({ clinicId: c.id, code: "COBA-AEVIA", maxUses: 50 }).onConflictDoNothing();
+      // Cabang DrMetz (sama dengan migrasi 0019) + satu cabang demo partner untuk uji isolasi.
+      const branchRows = (
+        c.slug === "drmetz"
+          ? [
+              { slug: "bhayangkara", name: "DrMetz Bhayangkara", kind: "offline" as const, sort: 1 },
+              { slug: "cibadak", name: "DrMetz Cibadak", kind: "offline" as const, sort: 2 },
+              { slug: "drmetz-and-go", name: "DrMetz & Go (Online)", kind: "online" as const, sort: 3 },
+            ]
+          : c.slug === "demo-partner"
+            ? [{ slug: "studio-utama", name: "Lumina Studio Utama", kind: "offline" as const, sort: 1 }]
+            : []
+      ).map((b) => ({ ...b, clinicId: c.id }));
+      if (branchRows.length) await tx.insert(clinicBranches).values(branchRows).onConflictDoNothing();
     }
   });
 }
