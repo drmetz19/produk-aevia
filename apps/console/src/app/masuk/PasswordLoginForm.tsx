@@ -5,7 +5,7 @@ import { useActionState } from "react";
 import { passwordLogin, type PasswordState } from "../actions";
 import { authInput, authLabel, authLink, authPrimary } from "@/components/AuthShell";
 
-export function PasswordLoginForm({ ended }: { ended: boolean }) {
+export function PasswordLoginForm({ ended, ke }: { ended: boolean; ke?: string }) {
   const [s, action, pending] = useActionState<PasswordState, FormData>(passwordLogin, {});
   return (
     <div className="mt-6 space-y-4">
@@ -15,6 +15,7 @@ export function PasswordLoginForm({ ended }: { ended: boolean }) {
         </p>
       )}
       <form action={action} className="space-y-4">
+        {ke && <input type="hidden" name="ke" value={ke} />}
         <div className="space-y-1.5">
           <label className={authLabel} htmlFor="email">Email staf</label>
           <input id="email" name="email" type="email" required autoComplete="username" defaultValue={s.email} placeholder="nama@klinik.id" className={authInput} />

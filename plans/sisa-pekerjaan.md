@@ -79,6 +79,8 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [ ] Hapus pendaftaran uji "Uji Sistem AEVIA" (Cibadak) bersama akun uji sebelum go-live
 - [ ] Nomor WhatsApp, alamat lengkap, jam buka tiap cabang — tombol "Chat cabang" muncul setelah WA diisi
 - [x] Migrasi 0019, 0020 & 0021 sudah di Neon produksi
+- [x] Tautan langsung dokter per cabang: `/masuk?ke=/pendaftaran?cabang=<slug>` (setelah masuk langsung ke pendaftaran cabang itu)
+- [ ] Akun dokter sungguhan per cabang (peran profesional) menggantikan akun "Coba Admin …"
 - [ ] Cetak QR per cabang untuk meja resepsionis
 - [ ] (Lanjutan) kelola cabang dari console Pengaturan
 
