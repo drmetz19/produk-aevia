@@ -1,0 +1,24 @@
+{
+  "name": "@aevia/d1",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "generate": "drizzle-kit generate --dialect sqlite --schema src/schema.ts --out drizzle-out"
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.3",
+    "@aevia/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "@types/node": "22.20.5",
+    "drizzle-kit": "0.31.11",
+    "miniflare": "4.20260730.0",
+    "typescript": "5.9.3",
+    "vitest": "5.0.3"
+  }
+}

@@ -76,7 +76,7 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 ## J. Pindah ke Cloudflare D1 — lihat docs/migrasi-database.md
 
 - [x] Keputusan dr. Metz 2026-12-06: **Cloudflare D1, tanpa Neon** (Neon hanya bila terpaksa)
-- [ ] Fase 1 fondasi D1 (skema SQLite, repositori ber-clinic_id, trigger immutability)
+- [x] Fase 1 fondasi D1: `packages/d1` (38 tabel SQLite, lapisan `tenant()` ber-clinic_id, 8 trigger immutability/append-only, migrator, seed, 13 tes di Miniflare)
 - [ ] Fase 2 API ke Workers (Hono) modul per modul
 - [ ] Fase 3 R2 + Cron Triggers · Fase 4 web/console · Fase 5 pindah data & go-live
 

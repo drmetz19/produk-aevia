@@ -24,7 +24,7 @@ Kondisi sekarang: database Supabase Postgres (Seoul) dan foto di Supabase Storag
 
 ## Fase
 
-1. **Fondasi D1:** skema Drizzle `sqlite-core`, satu migrasi D1 awal (hasil gabungan 19 migrasi), lapisan repositori ber-`clinic_id`, dan trigger immutability. Tes jalan di D1 lokal (Miniflare).
+1. ✅ **Fondasi D1 (selesai, `packages/d1`):** skema Drizzle `sqlite-core`, satu migrasi D1 awal (hasil gabungan 19 migrasi), lapisan repositori ber-`clinic_id`, dan trigger immutability. Tes jalan di D1 lokal (Miniflare).
 2. **API ke Workers:** port modul per modul ke Hono di atas D1 (auth/OTP → klinik/cabang/Form Cepat → assessment → konsultasi + voucher → klinis/resep/rencana → progres → pengaturan → integrasi/CRM/webhook). Setiap modul selesai bila tesnya lulus.
 3. **Storage & cron:** driver R2 dan Cron Triggers.
 4. **Web & console:** dipindah ke Workers (OpenNext). Alternatifnya tetap di Vercel dan hanya `API_URL` yang diarahkan ke Worker.
