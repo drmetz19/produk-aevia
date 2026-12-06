@@ -440,6 +440,9 @@ export const contacts = pgTable("contacts", {
   stage: text("stage", { enum: ["new", "contacted", "registered", "assessed", "consultation_requested", "consultation_scheduled", "consulted", "won", "lost"] }).notNull().default("new"),
   stageChangedAt: timestamp("stage_changed_at", { withTimezone: true }).notNull().defaultNow(),
   lostReason: text("lost_reason"),
+  /** Form Pasien Baru (0019): intake terstruktur dari staf; bentuknya contactIntakeSchema di @aevia/core. */
+  intake: jsonb("intake").$type<Record<string, unknown>>(),
+  createdByStaffId: uuid("created_by_staff_id").references(() => staff.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

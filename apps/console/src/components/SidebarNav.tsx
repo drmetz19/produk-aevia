@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, ClipboardList, Home, Palette, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { Building2, ClipboardList, Home, Palette, Sparkles, UserPlus, Users, type LucideIcon } from "lucide-react";
 
-const ICONS: Record<string, LucideIcon> = { home: Home, building: Building2, sparkles: Sparkles, clipboard: ClipboardList, palette: Palette, users: Users };
+const ICONS: Record<string, LucideIcon> = { home: Home, building: Building2, sparkles: Sparkles, clipboard: ClipboardList, palette: Palette, users: Users, userPlus: UserPlus };
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS };
 

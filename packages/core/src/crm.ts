@@ -65,7 +65,7 @@ export function normalizePhone(raw: string): string | null {
   return d.length >= 8 && d.length <= 15 ? d : null;
 }
 
-const phoneSchema = z
+export const phoneSchema = z
   .string()
   .max(32)
   .transform((v, ctx) => {
@@ -76,7 +76,7 @@ const phoneSchema = z
     }
     return n;
   });
-const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email({ error: "Alamat email belum sesuai." }));
+export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email({ error: "Alamat email belum sesuai." }));
 const utmSchema = z
   .object({
     source: z.string().trim().max(120).optional(),

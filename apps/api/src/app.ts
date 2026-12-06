@@ -21,6 +21,7 @@ import { assessmentRoutes } from "./modules/assessments/routes";
 import { programRoutes } from "./modules/programs/routes";
 import { consultationRoutes } from "./modules/consultations/routes";
 import { staffRoutes } from "./modules/staff/routes";
+import { crmStaffRoutes } from "./modules/crm/staff-routes";
 import { clinicalRoutes } from "./modules/clinical/routes";
 import { storageFromEnv, type StorageProvider } from "./storage";
 import { planRoutes } from "./modules/plans/routes";
@@ -146,6 +147,7 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
   await app.register(programRoutes, { db });
   await app.register(consultationRoutes, { ctx, llm });
   await app.register(staffRoutes, { ctx });
+  await app.register(crmStaffRoutes, { ctx });
   await app.register(clinicalRoutes, { ctx, storage: files });
   await app.register(planRoutes, { ctx, llm });
   await app.register(settingsRoutes, { ctx, storage: files, llmAvailable: () => Boolean(provider || anthropicApiKey) });
