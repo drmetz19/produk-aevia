@@ -7,7 +7,7 @@
 | Bagian | Status |
 | --- | --- |
 | Keputusan database: **Neon untuk semua** | ✅ Disetujui 2026-12-06 |
-| Fase 1 — Database AEVIA di Neon | ⏳ Berikutnya |
+| Fase 1 — Database AEVIA di Neon | 🟡 Struktur siap (project `aevia`, 19 migrasi, RLS teruji). Sisa: salin konfigurasi dari Supabase, arahkan API ke Neon |
 | Fase 2 — API AEVIA ke Cloudflare Workers | ⬜ Belum mulai |
 | Fase 3 — Foto ke R2, tugas terjadwal ke Cron Triggers | ⬜ Belum mulai |
 | Fase 4 — Web pasien & console ke Workers | ⬜ Belum mulai |
@@ -20,6 +20,7 @@
 | --- | --- |
 | 2026-12-06 | Keputusan awal: Cloudflare D1, tanpa Neon. Fondasi D1 dibangun (commit 9e2aedc). |
 | 2026-12-06 | **Keputusan diubah: semua database di Neon.** Alasan: kliniksistem, beauty-code-tracker, workspacedrmetz, dan qilens ternyata sudah di Neon; AEVIA sendiri Postgres. Fondasi D1 dihapus dari kode (tetap ada di riwayat git, commit 9e2aedc). PRD ini dibuat. |
+| 2026-12-06 | Fase 1: project Neon `aevia` dibuat (Singapura, Postgres 17, id `rapid-art-54171013`). 19 migrasi dijalankan lewat konektor Neon (jaringan sesi ini tidak bisa konek langsung). Hasil: 39 tabel (sama dengan Supabase), RLS di 38 tabel, role `aevia_app` bukan superuser & tanpa BYPASSRLS, uji isolasi antarklinik lulus. |
 
 ## Problem Statement
 
