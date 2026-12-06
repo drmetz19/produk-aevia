@@ -1,53 +1,33 @@
-# Persiapan pindah database: Neon vs Cloudflare D1
+# Rencana pindah ke Cloudflare (D1)
 
-Status: **analisis + rencana, belum dieksekusi** (per 2026-12-06). Produksi sekarang: Supabase Postgres (Seoul, `ap-northeast-2`) + Supabase Storage (bucket `skin-photos`) + Vercel (`icn1`).
+**Keputusan dr. Metz (2026-12-06):** pakai **Cloudflare D1**, sebisa mungkin semua di D1, tidak pakai Neon. Neon hanya boleh untuk bagian yang terpaksa. Rencana di bawah tidak memakai Neon sama sekali.
 
-## Rekomendasi: Neon (Postgres) — bukan D1
+Kondisi sekarang: database Supabase Postgres (Seoul) dan foto di Supabase Storage. API (Fastify), web, dan console di-hosting di Vercel. Akun Cloudflare sudah punya Workers lain (`kliniksistem`, `beauty-code-tracker`, `workspacedrmetz`, dan lain-lain), jadi AEVIA akan menyatu di sana.
 
-| | **Neon** (Postgres serverless) | **Cloudflare D1** (SQLite) |
+## Yang sudah terbangun dan harus dipindah
+
+- **Skema:** 19 migrasi (±1.260 baris SQL), 39 tabel, 11 fungsi/trigger PL/pgSQL.
+- **API:** ±5.700 baris (15 modul Fastify), 43 file yang memakai Drizzle.
+- **Tes:** 280 tes otomatis. Ini jaring pengaman selama pindah: setiap modul dianggap selesai bila tesnya lulus di atas D1.
+
+## Konsekuensi D1 dan cara menanganinya
+
+| Hal di Postgres | Di D1 (SQLite) | Penanganan |
 | --- | --- | --- |
-| Kode yang berubah | Hampir nol: ganti `DATABASE_URL` | Tulis ulang lapisan data |
-| 19 migrasi SQL | Jalan apa adanya (`pnpm db:migrate`) | Semua ditulis ulang ke SQLite |
-| Isolasi antarklinik (RLS + role `aevia_app`) | Tetap utuh | **Tidak ada RLS/role di SQLite** → isolasi harus dipindah ke kode aplikasi (risiko kebocoran data pasien antarklinik) |
-| Trigger PL/pgSQL (audit append-only, resep/rencana tak bisa diubah, CRM auto-fase) | Tetap utuh | Tidak ada PL/pgSQL; trigger SQLite terbatas → logika pindah ke kode |
-| Tipe `uuid`, `jsonb`, `text[]`, `timestamptz`, `FOR UPDATE` (kuota voucher atomik) | Didukung | Tidak ada; perlu emulasi |
-| Driver Drizzle | Sama (`node-postgres`) | Ganti ke `drizzle-orm/d1` + skema baru |
-| Tes (280 tes, PGlite) | Tetap berlaku | Sebagian besar perlu ditulis ulang |
-| Perkiraan kerja | 0,5–1 hari (termasuk pindah data & uji) | Beberapa minggu + audit keamanan ulang |
+| RLS + role `aevia_app` (isolasi antarklinik di database) | Tidak ada | Satu lapisan repositori wajib yang selalu menyaring `clinic_id`. Query mentah tanpa repositori dilarang, dijaga lint dan tes. Tes isolasi yang sudah ada tetap dipertahankan. |
+| Transaksi interaktif (`withTenant`, `FOR UPDATE`) | D1 tidak punya `BEGIN`/`COMMIT`; yang ada `batch()` atomik | Penulisan + audit + event dikirim dalam satu `batch()`. Kuota voucher memakai `UPDATE … WHERE used_count < max_uses` lalu cek jumlah baris yang berubah. |
+| Trigger PL/pgSQL (audit append-only, resep/rencana bertanda tangan tidak bisa diubah, CRM auto-fase) | Trigger SQLite ada tetapi lebih sederhana | Penjaga immutability tetap sebagai trigger SQLite (`RAISE(ABORT)`). Logika CRM auto-fase dipindah ke kode aplikasi. |
+| `uuid`, `jsonb`, `text[]`, `timestamptz` | `TEXT`/`INTEGER` | uuid dibuat di aplikasi, JSON disimpan sebagai `TEXT`, waktu sebagai ISO/epoch ms. |
+| Fastify di Vercel | D1 hanya bisa dipakai dari Worker | API dipindah ke **Cloudflare Workers (Hono)**. Skema Zod di `packages/core` tetap dipakai, begitu juga OpenAPI. |
+| Supabase Storage (foto kulit) | — | **R2** (bucket privat, URL bertanda tangan). |
+| Vercel Cron (webhook dispatcher) | — | **Cron Triggers** Workers. |
 
-Alasan utama: keamanan data klinis AEVIA bertumpu pada **Postgres RLS + trigger**. D1 menghapus keduanya. Neon mempertahankan semuanya, dan tetap bisa dipakai dari Cloudflare lewat **Hyperdrive** bila nanti hosting dipindah ke Cloudflare.
+## Fase
 
-### Jalur "semua Cloudflare" yang masuk akal (bertahap)
+1. **Fondasi D1:** skema Drizzle `sqlite-core`, satu migrasi D1 awal (hasil gabungan 19 migrasi), lapisan repositori ber-`clinic_id`, dan trigger immutability. Tes jalan di D1 lokal (Miniflare).
+2. **API ke Workers:** port modul per modul ke Hono di atas D1 (auth/OTP → klinik/cabang/Form Cepat → assessment → konsultasi + voucher → klinis/resep/rencana → progres → pengaturan → integrasi/CRM/webhook). Setiap modul selesai bila tesnya lulus.
+3. **Storage & cron:** driver R2 dan Cron Triggers.
+4. **Web & console:** dipindah ke Workers (OpenNext). Alternatifnya tetap di Vercel dan hanya `API_URL` yang diarahkan ke Worker.
+5. **Pindah data & go-live:** belum ada pasien sungguhan, jadi yang dipindah cukup konfigurasi (klinik DrMetz, program, voucher, staf, cabang). Lalu uji simulasi penuh dan arahkan domain. Supabase diarsipkan setelah stabil.
 
-1. **Sekarang:** database → Neon (region `aws-ap-southeast-1`, Singapura — paling dekat ke pasien Indonesia). Hosting tetap Vercel; pindahkan region fungsi `icn1` → `sin1` di `apps/*/vercel.json` dan `.vc-config.json` bundel API.
-2. **Nanti (opsional):** foto klinis Supabase Storage → **Cloudflare R2** (perlu driver `r2` baru di `apps/api/src/storage`, URL bertanda tangan S3-compatible).
-3. **Nanti (opsional):** web & console → Cloudflare Workers (OpenNext). API Fastify → Workers perlu adaptasi (`nodejs_compat`), koneksi ke Neon lewat Hyperdrive. Ini proyek terpisah; tidak wajib untuk pindah database.
-
-## Langkah pindah ke Neon (saat disetujui)
-
-1. Buat project Neon, region **AWS Singapore (`aws-ap-southeast-1`)**, Postgres 17. Catat dua URL: **direct** (untuk migrasi/pg_dump) dan **pooled** (`-pooler`, untuk runtime API — aman karena AEVIA hanya memakai `SET LOCAL` di dalam transaksi).
-2. Buat branch `staging` di Neon untuk uji coba (gratis, terpisah dari produksi).
-3. Skema: `DATABASE_URL='<neon-direct>?sslmode=require' pnpm db:migrate`. Role pemilik Neon (`neondb_owner`) boleh `CREATE ROLE`, jadi `aevia_app` (NOSUPERUSER, NOBYPASSRLS) dibuat otomatis oleh migrasi 0001. Bila ditolak, jalankan manual:
-   ```sql
-   CREATE ROLE aevia_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
-   GRANT aevia_app TO neondb_owner;
-   ```
-4. Uji isolasi di Neon sebelum memindah data (membuat database sementara per file tes lalu menghapusnya):
-   ```bash
-   AEVIA_TEST_PG_URL='<neon-direct-staging>?sslmode=require' pnpm test
-   ```
-5. Pindah data (jeda singkat penulisan; belum ada pasien sungguhan sehingga risikonya kecil):
-   ```bash
-   pg_dump '<supabase-direct>' --schema=public --data-only --disable-triggers -Fc -f aevia.dump
-   pg_restore -d '<neon-direct>' --data-only --disable-triggers aevia.dump
-   ```
-   `--disable-triggers` mencegah trigger CRM/audit berjalan ulang saat impor (perlu role pemilik). Cek jumlah baris tabel utama sebelum/sesudah.
-6. Ganti env Vercel `aevia-api`: `DATABASE_URL` → Neon pooled + `?sslmode=require`. Region → `sin1`. Redeploy, cek `/health` dan `/v1/clinics/drmetz/public`.
-7. Storage foto tetap di Supabase dulu (`STORAGE_DRIVER=supabase`) sampai driver R2 siap; Supabase project jangan dihapus sebelum itu.
-8. Setelah 1–2 minggu stabil: arsipkan project Supabase (setelah foto dipindah).
-
-## Yang perlu diputuskan pemilik produk
-
-- Setuju Neon (rekomendasi) atau tetap ingin D1 meski isolasi RLS hilang?
-- Akun/organisasi Neon & Cloudflare mana yang dipakai (tagihan atas nama klinik atau AEVIA)?
-- Waktu jeda pindah data (rekomendasi: sebelum pasien sungguhan pertama).
+Fitur baru (seperti Form Cepat) dibangun lagi di versi D1 pada Fase 2. Selama pindah, versi Postgres yang sekarang tetap jalan sampai versi D1 lulus uji, supaya tidak ada masa layanan mati.

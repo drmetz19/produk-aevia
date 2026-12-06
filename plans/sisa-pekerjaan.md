@@ -67,15 +67,18 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [x] Pendaftar otomatis jadi kontak CRM (dicocokkan lewat nomor WA, tag `cabang:<slug>`); pendaftaran ganda digabung
 - [x] Console → **Pendaftaran cabang**: filter per cabang/status, tombol WhatsApp, ubah status (lead CRM maju ke "contacted")
 - [x] Simulasi uji: `pnpm --filter @aevia/api simulasi:cabang [jumlah-per-cabang]` (database sementara, aman) + 6 tes otomatis
-- [ ] Isi alamat, nomor WhatsApp, jam buka tiap cabang (sementara via SQL: `UPDATE clinic_branches SET address=…, whatsapp='62…', hours=… WHERE slug='bhayangkara'`) — tombol "Chat cabang" muncul setelah WA diisi
+- [x] Alamat sementara = nama cabang (keputusan dr. Metz 2026-12-06)
+- [ ] Nomor WhatsApp, alamat lengkap, jam buka tiap cabang — tombol "Chat cabang" muncul setelah WA diisi
 - [ ] Terapkan migrasi 0019 ke produksi (`pnpm db:migrate`) — sebelum/bersamaan dengan pindah database
 - [ ] Cetak QR per cabang untuk meja resepsionis
 - [ ] (Lanjutan) kelola cabang dari console Pengaturan
 
-## J. Pindah database — lihat docs/migrasi-database.md
+## J. Pindah ke Cloudflare D1 — lihat docs/migrasi-database.md
 
-- [ ] Keputusan: **Neon** (rekomendasi; RLS & trigger tetap) vs Cloudflare D1 (tulis ulang lapisan data, isolasi RLS hilang)
-- [ ] Buat project Neon Singapura + branch staging, jalankan migrasi & tes isolasi, pindah data, ganti `DATABASE_URL`, region Vercel `icn1` → `sin1`
+- [x] Keputusan dr. Metz 2026-12-06: **Cloudflare D1, tanpa Neon** (Neon hanya bila terpaksa)
+- [ ] Fase 1 fondasi D1 (skema SQLite, repositori ber-clinic_id, trigger immutability)
+- [ ] Fase 2 API ke Workers (Hono) modul per modul
+- [ ] Fase 3 R2 + Cron Triggers · Fase 4 web/console · Fase 5 pindah data & go-live
 
 ## H. Di luar cakupan MVP (roadmap)
 

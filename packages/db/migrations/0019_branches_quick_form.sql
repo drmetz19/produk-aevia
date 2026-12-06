@@ -67,7 +67,7 @@ GRANT SELECT, INSERT, UPDATE ON clinic_branches TO aevia_app;
 GRANT SELECT, INSERT, UPDATE ON quick_registrations TO aevia_app;
 --> statement-breakpoint
 -- Cabang awal DrMetz (bila klinik drmetz ada): Bhayangkara, Cibadak (offline) + DrMetz & Go (online).
--- Alamat/nomor WhatsApp diisi kemudian lewat SQL/console; nama & urutan bisa diubah.
+-- Alamat sementara = nama cabang (keputusan dr. Metz 2026-12-06); nomor WhatsApp & alamat lengkap menyusul.
 DO $$
 DECLARE
   cid uuid;
@@ -75,10 +75,10 @@ BEGIN
   SELECT id INTO cid FROM clinics WHERE slug = 'drmetz';
   IF cid IS NULL THEN RETURN; END IF;
   PERFORM set_config('app.clinic_id', cid::text, true);
-  INSERT INTO clinic_branches (clinic_id, slug, name, kind, sort) VALUES
-    (cid, 'bhayangkara', 'DrMetz Bhayangkara', 'offline', 1),
-    (cid, 'cibadak', 'DrMetz Cibadak', 'offline', 2),
-    (cid, 'drmetz-and-go', 'DrMetz & Go (Online)', 'online', 3)
+  INSERT INTO clinic_branches (clinic_id, slug, name, kind, address, sort) VALUES
+    (cid, 'bhayangkara', 'DrMetz Bhayangkara', 'offline', 'Bhayangkara', 1),
+    (cid, 'cibadak', 'DrMetz Cibadak', 'offline', 'Cibadak', 2),
+    (cid, 'drmetz-and-go', 'DrMetz & Go (Online)', 'online', 'DrMetz & Go', 3)
   ON CONFLICT (clinic_id, slug) DO NOTHING;
   PERFORM set_config('app.clinic_id', '', true);
 END $$;

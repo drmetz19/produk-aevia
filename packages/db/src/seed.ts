@@ -115,9 +115,9 @@ export async function seed({ db }: Pick<Db, "db">) {
       const branchRows = (
         c.slug === "drmetz"
           ? [
-              { slug: "bhayangkara", name: "DrMetz Bhayangkara", kind: "offline" as const, sort: 1 },
-              { slug: "cibadak", name: "DrMetz Cibadak", kind: "offline" as const, sort: 2 },
-              { slug: "drmetz-and-go", name: "DrMetz & Go (Online)", kind: "online" as const, sort: 3 },
+              { slug: "bhayangkara", name: "DrMetz Bhayangkara", kind: "offline" as const, address: "Bhayangkara", sort: 1 },
+              { slug: "cibadak", name: "DrMetz Cibadak", kind: "offline" as const, address: "Cibadak", sort: 2 },
+              { slug: "drmetz-and-go", name: "DrMetz & Go (Online)", kind: "online" as const, address: "DrMetz & Go", sort: 3 },
             ]
           : c.slug === "demo-partner"
             ? [{ slug: "studio-utama", name: "Lumina Studio Utama", kind: "offline" as const, sort: 1 }]

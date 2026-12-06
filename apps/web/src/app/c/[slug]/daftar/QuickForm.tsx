@@ -75,7 +75,7 @@ export function QuickForm({ slug, branches, initialBranch, source, utm }: { slug
                 <Icon size={18} strokeWidth={1.75} aria-hidden="true" className="mt-0.5 shrink-0 text-copper-ink" />
                 <span>
                   <span className="block text-base font-semibold text-navy">{b.name}</span>
-                  <span className="block text-[13px] text-slate">{b.kind === "online" ? "Konsultasi online dari rumah" : (b.address ?? "Kunjungan langsung ke klinik")}</span>
+                  <span className="block text-[13px] text-slate">{b.kind === "online" ? "Konsultasi online dari rumah" : (b.address ? `Kunjungan langsung · ${b.address}` : "Kunjungan langsung ke klinik")}</span>
                 </span>
               </label>
             );
