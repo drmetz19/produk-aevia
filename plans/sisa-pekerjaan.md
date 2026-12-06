@@ -75,7 +75,8 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [x] Worker API versi tahap 1 sudah live di produksi (izin Dokter 2026-12-06, versi baadf92c)
 - [ ] Hasil analisa tahap 2: before–after (slider & berdampingan) antar tanggal
 - [x] Form Cepat: unggah ≤ 10 foto wajah langsung di form, atau QR otomatis untuk unggah dari HP/tablet tanpa login (berlaku 2 jam); tombol "QR unggah dari HP" juga di kartu pendaftar
-- [ ] Terapkan migrasi `0022_upload_links` ke Neon + deploy Worker (butuh izin Dokter)
+- [x] Migrasi `0022_upload_links` di Neon + Worker live (izin Dokter 2026-12-06, versi 749906c8)
+- [ ] Dokter coba QR di produksi: daftar pasien → "QR — unggah dari HP" → scan dengan HP
 - [ ] Tahap 3: pasien melihat hasil analisanya sendiri di member area (permintaan Dokter 2026-12-06)
 - [ ] Logo masing-masing klinik tampil di console & tampilan hasil analisa, berdampingan dengan "program by AEVIA"
 - [ ] Hapus pendaftaran uji "Uji Sistem AEVIA" (Cibadak) bersama akun uji sebelum go-live
