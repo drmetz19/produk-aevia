@@ -54,6 +54,10 @@ npx wrangler secret put ANTHROPIC_API_KEY   # opsional
 
 ## 2. Deploy
 
+**Cara termudah (tanpa komputer):** GitHub Actions `Deploy Cloudflare` (`.github/workflows/deploy-cloudflare.yml`). Isi secret repo `CLOUDFLARE_API_TOKEN`, `MAILKETING_API_TOKEN`, `OTP_FROM_EMAIL`; workflow mengisi secret Worker, menjalankan migrasi, lalu deploy API, web, dan console ke `*.<subdomain>.workers.dev`. Berjalan otomatis tiap push ke `main` (dan sementara ke `claude/aevia-d1`), atau manual dari tab Actions.
+
+Cara manual dari komputer:
+
 ```bash
 pnpm install --frozen-lockfile
 pnpm --filter @aevia/api deploy:cf

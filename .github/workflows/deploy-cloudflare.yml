@@ -1,0 +1,108 @@
+name: Deploy Cloudflare (API + web + console)
+
+# Naik ke Cloudflare Workers + D1 + R2. Butuh secret repo (Settings → Secrets and variables → Actions):
+#   CLOUDFLARE_API_TOKEN   token Cloudflare (template "Edit Cloudflare Workers" + izin D1 Edit)
+#   MAILKETING_API_TOKEN   untuk kirim kode masuk lewat email
+#   OTP_FROM_EMAIL         pengirim email kode, mis. "DrMetz Clinic <masuk@domain.id>"
+# JWT_SECRET, ENCRYPTION_KEY, CRON_SECRET dibuat acak sekali di Worker bila belum ada (tidak pernah ditampilkan).
+# Secret diisi sebelum deploy API karena Worker membaca semuanya saat mulai.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, claude/aevia-d1] # claude/aevia-d1: sementara sampai PR #9 digabung
+
+concurrency:
+  group: deploy-cloudflare
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Lewati bila token Cloudflare belum diisi
+        id: gate
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::notice::CLOUDFLARE_API_TOKEN belum diisi, deploy dilewati."; echo "go=0" >> "$GITHUB_OUTPUT"; else echo "go=1" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == '1'
+      - uses: pnpm/action-setup@v4
+        if: steps.gate.outputs.go == '1'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.go == '1'
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        if: steps.gate.outputs.go == '1'
+        run: pnpm install --frozen-lockfile
+
+      - name: Akun & subdomain workers.dev
+        if: steps.gate.outputs.go == '1'
+        id: cf
+        run: |
+          set -euo pipefail
+          ACC=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id')
+          SUB=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACC/workers/subdomain" | jq -r '.result.subdomain')
+          test -n "$ACC" && test "$ACC" != null && test -n "$SUB" && test "$SUB" != null
+          echo "account=$ACC" >> "$GITHUB_OUTPUT"
+          echo "sub=$SUB" >> "$GITHUB_OUTPUT"
+          echo "CLOUDFLARE_ACCOUNT_ID=$ACC" >> "$GITHUB_ENV"
+          sed -i "s/GANTI/$SUB/g" apps/web/wrangler.jsonc apps/console/wrangler.jsonc
+
+      - name: Migrasi D1 (remote)
+        if: steps.gate.outputs.go == '1'
+        working-directory: apps/api
+        run: npx wrangler d1 migrations apply aevia --remote
+
+      - name: Secret API
+        if: steps.gate.outputs.go == '1'
+        working-directory: apps/api
+        env:
+          MAILKETING_API_TOKEN: ${{ secrets.MAILKETING_API_TOKEN }}
+          OTP_FROM_EMAIL: ${{ secrets.OTP_FROM_EMAIL }}
+          SUB: ${{ steps.cf.outputs.sub }}
+        run: |
+          set -euo pipefail
+          have=$( (npx wrangler secret list --format json 2>/dev/null || echo '[]') | jq -r '.[].name' || true)
+          gen() { echo "$have" | grep -qx "$1" || { echo "membuat $1"; eval "$2" | npx wrangler secret put "$1" >/dev/null; }; }
+          gen JWT_SECRET "openssl rand -base64 48 | tr -d '\n'"
+          gen ENCRYPTION_KEY "openssl rand -hex 32 | tr -d '\n'"
+          gen CRON_SECRET "openssl rand -hex 24 | tr -d '\n'"
+          printf '%s' "https://aevia-console.$SUB.workers.dev" | npx wrangler secret put CONSOLE_URL >/dev/null
+          # API produksi menolak jalan tanpa pengirim email kode masuk.
+          if [ -z "${MAILKETING_API_TOKEN:-}" ] || [ -z "${OTP_FROM_EMAIL:-}" ]; then
+            echo "::error::Isi secret repo MAILKETING_API_TOKEN dan OTP_FROM_EMAIL dulu."; exit 1
+          fi
+          printf '%s' "$MAILKETING_API_TOKEN" | npx wrangler secret put MAILKETING_API_TOKEN >/dev/null
+          printf '%s' "$OTP_FROM_EMAIL" | npx wrangler secret put OTP_FROM_EMAIL >/dev/null
+
+      - name: Deploy API
+        if: steps.gate.outputs.go == '1'
+        working-directory: apps/api
+        run: npx wrangler deploy
+
+      - name: Deploy web pasien
+        if: steps.gate.outputs.go == '1'
+        working-directory: apps/web
+        run: pnpm build:cf && pnpm deploy:cf
+
+      - name: Deploy console
+        if: steps.gate.outputs.go == '1'
+        working-directory: apps/console
+        run: pnpm build:cf && pnpm deploy:cf
+
+      - name: Cek API hidup
+        if: steps.gate.outputs.go == '1'
+        run: |
+          URL="https://aevia-api.${{ steps.cf.outputs.sub }}.workers.dev/health"
+          for i in 1 2 3 4 5 6; do curl -fsS "$URL" && exit 0; sleep 10; done; exit 1
+      - name: Alamat
+        if: steps.gate.outputs.go == '1'
+        run: |
+          echo "### Aevia di Cloudflare" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Console: https://aevia-console.${{ steps.cf.outputs.sub }}.workers.dev" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Web pasien: https://aevia-web.${{ steps.cf.outputs.sub }}.workers.dev" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API: https://aevia-api.${{ steps.cf.outputs.sub }}.workers.dev" >> "$GITHUB_STEP_SUMMARY"
