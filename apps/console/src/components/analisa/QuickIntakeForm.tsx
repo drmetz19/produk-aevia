@@ -56,8 +56,8 @@ export function QuickIntakeForm({ branches, defaultBranch }: { branches: { slug:
     }
     let note = "";
     if (mode === "foto" && files.length) {
-      const s = await sendFiles(files, `/berkas/unggah/${r.id}`, setStep);
-      note = s.error ? `${s.done} foto terkirim. ${s.error} Foto lain bisa ditambah di kartu pasien.` : `${s.summary}.`;
+      const s = await sendFiles(files, `/berkas/unggah/${r.id}`, setStep, `/berkas/tarik/${r.id}`);
+      note = s.error ? `${s.done} foto terkirim. ${s.error} Foto lain bisa ditambah di kartu pasien.` : `${s.summary || "Belum ada foto yang masuk"}.${s.links.length ? ` Tautan dari QR: ${s.links.join(", ")}` : ""}`;
     }
     setBusy(false);
     setStep("");
@@ -113,8 +113,8 @@ export function QuickIntakeForm({ branches, defaultBranch }: { branches: { slug:
         <fieldset className="space-y-3">
           <legend className={labelCls}>Foto wajah / hasil analisa</legend>
           <div role="tablist" aria-label="Cara kirim foto" className="flex gap-1 rounded-lg bg-sand p-1">
-            {tab("foto", ImagePlus, "Unggah foto")}
-            {tab("qr", QrCode, "QR — unggah dari HP")}
+            {tab("foto", ImagePlus, "Foto / QR dari alat")}
+            {tab("qr", QrCode, "Unggah dari HP")}
           </div>
           {mode === "foto" ? (
             <div className="space-y-2">
@@ -132,7 +132,7 @@ export function QuickIntakeForm({ branches, defaultBranch }: { branches: { slug:
                   </label>
                 )}
               </div>
-              <p className="text-[12px] text-slate">{files.length}/{MAX} foto · dikompres otomatis sebelum dikirim · boleh dikosongkan dan ditambah nanti</p>
+              <p className="text-[12px] text-slate">{files.length}/{MAX} · foto dikompres otomatis · <b>gambar QR dari alat skin analyzer</b> dibaca tautannya dan foto hasilnya ditarik otomatis</p>
             </div>
           ) : (
             <p className="rounded-md bg-ivory p-3 text-[13px] leading-5 text-body ring-1 ring-line">
