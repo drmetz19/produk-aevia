@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Database | Neon project `aevia` (`aws-ap-southeast-1`) | Siap: 19 migrasi, RLS teruji |
 | API (`apps/api`) | Cloudflare Worker `aevia-api` (`wrangler.jsonc`) | Siap dideploy; tinggal disambungkan ke Neon (Hyperdrive) |
-| Foto klinis & aset merek | R2 bucket privat `aevia-photos` | Driver siap |
+| Foto klinis & aset merek | R2 bucket privat `aevia-files` | Driver siap |
 | Dispatcher webhook | Cron Triggers tiap menit | Siap |
 | Web pasien (`apps/web`), console (`apps/console`), MCP (`apps/mcp`) | Cloudflare Workers (OpenNext) | Fase 4: belum dipindah (`vercel.json` lama masih ada di folder masing-masing) |
 
@@ -36,7 +36,7 @@ Kode: `apps/api/src/worker.ts` (entry), `apps/api/wrangler.jsonc` (konfigurasi).
    Salin `id` yang keluar ke `hyperdrive[0].id` di `wrangler.jsonc` (menggantikan `000…`).
 2. **Bucket R2 privat:**
    ```bash
-   npx wrangler r2 bucket create aevia-photos
+   npx wrangler r2 bucket create aevia-files
    ```
 3. **Secret** (tiap perintah meminta nilainya; tidak tersimpan di repo):
    ```bash
@@ -71,7 +71,7 @@ npx wrangler dev
 | Variabel | api (Worker) | web | console | mcp | Keterangan |
 | --- | :-: | :-: | :-: | :-: | --- |
 | `HYPERDRIVE` (binding) | ✔ | | | | Koneksi Neon lewat Hyperdrive (lihat 2.1) |
-| `PHOTOS` (binding R2) | ✔ | | | | Bucket privat `aevia-photos` |
+| `PHOTOS` (binding R2) | ✔ | | | | Bucket privat `aevia-files` |
 | `JWT_SECRET` | secret | | | | Min. 32 karakter acak (`openssl rand -base64 48`). Produksi menolak nilai bawaan |
 | `ENCRYPTION_KEY` | secret | | | | 32 byte: `openssl rand -hex 32`. Mengenkripsi rahasia webhook/konektor. **Jangan hilang atau diganti** tanpa memutar semua rahasia. Bila sebelumnya sudah dipakai di sistem lama, pakai nilai yang sama |
 | `CRON_SECRET` | secret | | | | Dipakai handler `scheduled` untuk memanggil `/v1/internal/dispatch` (503 bila kosong) |
@@ -99,7 +99,7 @@ Server Node (`pnpm --filter @aevia/api dev` atau `tsx src/server.ts`) tetap bisa
 ## 5. Pemeriksaan keamanan sebelum rilis
 
 - [ ] `JWT_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET` acak dan berbeda; tersimpan hanya sebagai secret Cloudflare.
-- [ ] Bucket R2 `aevia-photos` privat (tanpa domain publik / r2.dev).
+- [ ] Bucket R2 `aevia-files` privat (tanpa domain publik / r2.dev).
 - [ ] `aevia_app` bukan superuser dan tanpa BYPASSRLS (`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname='aevia_app'` → `f, f`).
 - [ ] Email OTP terkirim dari domain terverifikasi; tidak ada kode OTP di log produksi.
 - [ ] Data seed demo tidak ada di database produksi.
