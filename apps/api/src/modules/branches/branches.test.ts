@@ -22,7 +22,15 @@ afterAll(async () => {
   await db.close();
 });
 
+const tokens = new Map<string, string>();
 async function staff(email: string) {
+  // Token disimpan per email: OTP dibatasi per jam, jadi jangan minta kode berulang di tes yang sama.
+  if (tokens.has(email)) return tokens.get(email)!;
+  const t = await otpLogin(email);
+  tokens.set(email, t);
+  return t;
+}
+async function otpLogin(email: string) {
   await app.inject({ method: "POST", url: "/v1/staff/auth/otp", payload: { email } });
   const code = [...sent].reverse().find((m) => m.email === email)!.code;
   return (await app.inject({ method: "POST", url: "/v1/staff/auth/verify", payload: { email, code } })).json().token as string;
@@ -129,5 +137,49 @@ describe("cabang & Form Cepat", () => {
 
     expect((await app.inject({ method: "DELETE", url: `/v1/staff/quick-registration-files/${fileId}`, headers: h })).statusCode).toBe(204);
     expect((await app.inject({ method: "GET", url: `/v1/staff/quick-registration-files/${fileId}`, headers: h })).statusCode).toBe(404);
+  });
+
+  it("seri analisa: keterangan + anotasi per foto, catatan & rekomendasi, maks 10 foto, template per klinik", async () => {
+    const adm = await staff("admin@drmetz.test");
+    const dr = await staff("dr.metz@drmetz.test");
+    const h = { authorization: `Bearer ${adm}` };
+    const regRes = await app.inject({ method: "POST", url: "/v1/staff/quick-registrations", headers: h, payload: { branch: "bhayangkara", name: "Seri Foto", phone: "0813 9999 0000" } });
+    expect(regRes.statusCode, regRes.body).toBe(201);
+    const reg = regRes.json();
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9]);
+    const ids: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      const r = await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "image/png" }, payload: png });
+      expect(r.statusCode, r.body).toBe(201);
+      ids.push(r.json().id);
+    }
+    expect((await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "image/png" }, payload: png })).statusCode).toBe(409);
+
+    // dokter memberi keterangan & anotasi
+    const up = await app.inject({
+      method: "PATCH",
+      url: `/v1/staff/quick-registration-files/${ids[0]}`,
+      headers: { authorization: `Bearer ${dr}` },
+      payload: { caption: "Depan · UV", annotations: [{ type: "point", x: 0.4, y: 0.3, label: "Flek", severity: "medium" }, { type: "area", x: 0.1, y: 0.1, w: 0.2, h: 0.2, label: "Kemerahan", severity: "low" }] },
+    });
+    expect(up.statusCode).toBe(200);
+    expect(up.json()).toMatchObject({ caption: "Depan · UV", annotations: [{ label: "Flek" }, { label: "Kemerahan" }] });
+    expect((await app.inject({ method: "PATCH", url: `/v1/staff/quick-registration-files/${ids[0]}`, headers: h, payload: { annotations: [{ type: "area", x: 0.9, y: 0.9, w: 0.5, h: 0.5, label: "x", severity: "low" }] } })).statusCode).toBe(400);
+
+    const note = await app.inject({ method: "PATCH", url: `/v1/staff/quick-registrations/${reg.id}`, headers: { authorization: `Bearer ${dr}` }, payload: { analysis_note: "Hiperpigmentasi ringan.", recommendations: ["Sunscreen SPF 50", "Sunscreen SPF 50", "Kontrol 4 minggu"] } });
+    expect(note.statusCode).toBe(200);
+    expect(note.json()).toMatchObject({ analysis_note: "Hiperpigmentasi ringan.", recommendations: ["Sunscreen SPF 50", "Kontrol 4 minggu"] });
+    expect(note.json().files.find((f: { id: string }) => f.id === ids[0])).toMatchObject({ caption: "Depan · UV" });
+
+    // template: bawaan → diatur admin klinik; dokter tidak boleh mengubah; klinik lain tetap bawaan
+    const t0 = (await app.inject({ method: "GET", url: "/v1/staff/recommendation-templates", headers: h })).json();
+    expect(t0.is_default).toBe(true);
+    expect(t0.items.length).toBeGreaterThan(3);
+    const put = await app.inject({ method: "PUT", url: "/v1/staff/recommendation-templates", headers: h, payload: { items: ["Facial brightening", "Sunscreen SPF 50", "Facial brightening"] } });
+    expect(put.json()).toEqual({ items: ["Facial brightening", "Sunscreen SPF 50"], is_default: false });
+    expect((await app.inject({ method: "PUT", url: "/v1/staff/recommendation-templates", headers: { authorization: `Bearer ${dr}` }, payload: { items: ["x y"] } })).statusCode).toBe(403);
+    const lumina = await staff("admin@demo-partner.test");
+    expect((await app.inject({ method: "GET", url: "/v1/staff/recommendation-templates", headers: { authorization: `Bearer ${lumina}` } })).json().is_default).toBe(true);
+    expect((await app.inject({ method: "PATCH", url: `/v1/staff/quick-registration-files/${ids[0]}`, headers: { authorization: `Bearer ${lumina}` }, payload: { caption: "x" } })).statusCode).toBe(404);
   });
 });

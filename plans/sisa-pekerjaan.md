@@ -71,11 +71,14 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [x] Tampilan baru sesuai Brand Guideline AEVIA (navy/copper, DM Serif Display + Manrope, monogram AV, "Program by AEVIA") — console & web pasien
 - [x] Console: form singkat admin (cabang, nama, WhatsApp, keluhan) + tautan langsung per cabang (salin/buka/bagikan)
 - [x] Hasil analisa kulit (gambar/PDF ≤ 10 MB) dikirim langsung ke pendaftaran; migrasi 0020 sudah di Neon, uji R2 produksi lulus
-- [ ] Hasil analisa tahap 1: kompres otomatis di browser, seri maks 10 foto/sesi, zoom/geser, anotasi, keterangan per foto, catatan + template rekomendasi per klinik (tanpa Google Drive — keputusan 14)
+- [x] Hasil analisa tahap 1 (staf & dokter): kompres otomatis di browser (sisi terpanjang 2048 px, WebP), seri maks 10 foto/sesi, zoom 1–8× + geser, anotasi titik/area + tingkat, keterangan per foto, catatan dokter + rekomendasi (template per klinik di Pengaturan → Rekomendasi). Migrasi 0021 sudah di Neon
+- [ ] Deploy Worker API versi tahap 1 ke produksi (menunggu izin Dokter)
 - [ ] Hasil analisa tahap 2: before–after (slider & berdampingan) antar tanggal
+- [ ] Tahap 3: pasien melihat hasil analisanya sendiri di member area (permintaan Dokter 2026-12-06)
+- [ ] Logo masing-masing klinik tampil di console & tampilan hasil analisa, berdampingan dengan "program by AEVIA"
 - [ ] Hapus pendaftaran uji "Uji Sistem AEVIA" (Cibadak) bersama akun uji sebelum go-live
 - [ ] Nomor WhatsApp, alamat lengkap, jam buka tiap cabang — tombol "Chat cabang" muncul setelah WA diisi
-- [x] Migrasi 0019 & 0020 sudah di Neon produksi
+- [x] Migrasi 0019, 0020 & 0021 sudah di Neon produksi
 - [ ] Cetak QR per cabang untuk meja resepsionis
 - [ ] (Lanjutan) kelola cabang dari console Pengaturan
 

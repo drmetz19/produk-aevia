@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizePhone } from "./crm";
+import { annotationSchema } from "./clinical";
 
 /** Cabang klinik (lokasi layanan). `online` = layanan jarak jauh (mis. DrMetz & Go). */
 export const BRANCH_KINDS = ["offline", "online"] as const;
@@ -93,12 +94,36 @@ export type StaffQuickIntake = z.infer<typeof staffQuickIntakeSchema>;
 export const QUICK_FILE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" } as const;
 export type QuickFileType = keyof typeof QUICK_FILE_TYPES;
 export const MAX_QUICK_FILE_BYTES = 10 * 1024 * 1024;
+/** Satu seri hasil analisa per pendaftaran (kunjungan): maksimal 10 berkas. */
+export const MAX_QUICK_FILES = 10;
 export const quickFileSchema = z.object({
   id: z.uuid(),
   content_type: z.enum(Object.keys(QUICK_FILE_TYPES) as [QuickFileType, ...QuickFileType[]]),
   bytes: z.number().int(),
   created_at: z.string(),
+  /** Keterangan foto, mis. "Depan · UV · sesi 1". */
+  caption: z.string().nullable().default(null),
+  /** Tanda titik/area di foto (koordinat 0–1 relatif ke foto). */
+  annotations: z.array(annotationSchema).default([]),
 });
+export const quickFileUpdateSchema = z
+  .object({ caption: z.string().trim().max(200).nullable().optional(), annotations: z.array(annotationSchema).max(50).optional() })
+  .refine((v) => v.caption !== undefined || v.annotations !== undefined, { message: "Tidak ada perubahan." });
+
+/** Template rekomendasi bawaan; klinik bisa menggantinya di Pengaturan → Rekomendasi. */
+export const DEFAULT_RECOMMENDATIONS = [
+  "Gunakan sunscreen SPF 50 setiap pagi, ulangi tiap 3–4 jam",
+  "Pembersih wajah lembut 2× sehari",
+  "Pelembap sesuai jenis kulit pagi & malam",
+  "Serum vitamin C di pagi hari",
+  "Retinoid malam hari (mulai 2–3× seminggu)",
+  "Hindari memencet jerawat/komedo",
+  "Cukup tidur & minum air putih",
+  "Kontrol ulang 4 minggu lagi",
+] as const;
+const recItem = z.string().trim().min(2, "Rekomendasi terlalu pendek.").max(200);
+export const recommendationTemplatesSchema = z.object({ items: z.array(recItem).max(50) });
+export const recommendationTemplatesViewSchema = z.object({ items: z.array(z.string()), is_default: z.boolean() });
 export type QuickFile = z.infer<typeof quickFileSchema>;
 
 /** Kenali jenis berkas dari magic bytes (jangan percaya header content-type). */
@@ -127,8 +152,12 @@ export const staffQuickRegistrationSchema = z.object({
   staff_note: z.string().nullable(),
   source: z.enum(["form", "qr", "staff", "simulation"]),
   created_at: z.string(),
-  /** Hasil analisa kulit terlampir (terbaru dulu). */
+  /** Hasil analisa kulit terlampir (urut unggah). */
   files: z.array(quickFileSchema).default([]),
+  /** Catatan dokter/staf atas hasil analisa. */
+  analysis_note: z.string().nullable().default(null),
+  /** Rekomendasi terpilih (dari template klinik atau ketik sendiri). */
+  recommendations: z.array(z.string()).default([]),
 });
 export type StaffQuickRegistration = z.infer<typeof staffQuickRegistrationSchema>;
 export const staffQuickRegistrationListSchema = z.object({
@@ -142,8 +171,13 @@ export const quickRegistrationListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 export const quickRegistrationUpdateSchema = z
-  .object({ status: z.enum(QUICK_STATUSES).optional(), staff_note: z.string().trim().max(1000).nullable().optional() })
-  .refine((v) => v.status !== undefined || v.staff_note !== undefined, { message: "Tidak ada perubahan." });
+  .object({
+    status: z.enum(QUICK_STATUSES).optional(),
+    staff_note: z.string().trim().max(1000).nullable().optional(),
+    analysis_note: z.string().trim().max(3000).nullable().optional(),
+    recommendations: z.array(recItem).max(30).optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "Tidak ada perubahan." });
 
 /** Nomor tiket pendek yang mudah disebut di telepon/WA (dari id). */
 export const quickTicket = (id: string) => `FC-${id.replace(/-/g, "").slice(0, 6).toUpperCase()}`;

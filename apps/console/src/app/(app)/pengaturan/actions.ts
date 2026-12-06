@@ -277,3 +277,18 @@ export async function removeQuickFile(_p: SettingsState, fd: FormData): Promise<
   const r = await call("DELETE", `/v1/staff/quick-registration-files/${str(fd, "file_id")}`);
   return done(r, "Berkas dihapus.", "/pendaftaran");
 }
+
+/** Catatan dokter + rekomendasi hasil analisa pada pendaftaran. */
+export async function saveAnalysis(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const note = str(fd, "analysis_note");
+  const recommendations = fd.getAll("rec").map((x) => String(x).trim()).filter(Boolean);
+  const r = await call("PATCH", `/v1/staff/quick-registrations/${str(fd, "id")}`, { analysis_note: note || null, recommendations });
+  return done(r, "Catatan & rekomendasi tersimpan.", "/pendaftaran");
+}
+
+/** Template rekomendasi klinik (satu per baris). */
+export async function saveRecommendationTemplates(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const items = str(fd, "items").split("\n").map((x) => x.trim()).filter(Boolean);
+  const r = await call("PUT", "/v1/staff/recommendation-templates", { items });
+  return done(r, "Template rekomendasi tersimpan.", "/pengaturan/rekomendasi");
+}

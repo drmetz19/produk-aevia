@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { ExternalLink, FileText, Link2, MapPin, MessageCircle, Paperclip, Send, Trash2, UserPlus, Video } from "lucide-react";
+import { ExternalLink, Link2, MapPin, MessageCircle, UserPlus, Video } from "lucide-react";
 import {
   PREFERRED_TIME_LABELS,
   QUICK_SERVICE_LABELS,
   QUICK_STATUSES,
   QUICK_STATUS_LABELS,
+  recommendationTemplatesViewSchema,
   staffQuickRegistrationListSchema,
   type QuickStatus,
   type StaffQuickRegistration,
@@ -14,7 +15,8 @@ import { fmtDate, requireStaff, staffFetch } from "@/lib/api";
 import { ActionForm, Submit } from "@/components/Ui";
 import { CopyLink } from "@/components/CopyLink";
 import { inputCls, labelCls, primaryCls } from "@/lib/ui-classes";
-import { attachQuickFile, removeQuickFile, staffQuickIntake, updateQuickRegistration } from "../pengaturan/actions";
+import { staffQuickIntake, updateQuickRegistration } from "../pengaturan/actions";
+import { AnalysisSection } from "@/components/analisa/AnalysisSection";
 
 /** Alamat web pasien (Form Cepat publik). Diatur per lingkungan; bawaan = domain AEVIA. */
 const WEB = (process.env.WEB_PUBLIC_URL ?? "https://aevia.biz.id").replace(/\/$/, "");
@@ -31,63 +33,7 @@ type Props = { searchParams: Promise<{ cabang?: string; status?: string }> };
 
 const card = "rounded-lg border border-line bg-white shadow-soft";
 
-function Files({ r }: { r: StaffQuickRegistration }) {
-  return (
-    <div className="mt-4 rounded-md border border-dashed border-line-strong bg-ivory/70 p-3">
-      <p className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.12em] text-copper-ink">
-        <Paperclip size={14} aria-hidden="true" /> Hasil analisa kulit
-      </p>
-      {r.files.length > 0 && (
-        <ul className="mt-3 flex flex-wrap gap-3">
-          {r.files.map((f) => (
-            <li key={f.id} className="group relative">
-              <a href={`/berkas/${f.id}`} target="_blank" rel="noopener" className="block overflow-hidden rounded-md border border-line bg-white" title={`Dibuka ${fmtDate(f.created_at)}`}>
-                {f.content_type === "application/pdf" ? (
-                  <span className="grid size-24 place-items-center text-navy">
-                    <span className="flex flex-col items-center gap-1 text-[12px] font-semibold">
-                      <FileText size={28} strokeWidth={1.5} className="text-copper" aria-hidden="true" /> PDF
-                    </span>
-                  </span>
-                ) : (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={`/berkas/${f.id}`} alt={`Hasil analisa ${r.name}`} className="size-24 object-cover" loading="lazy" />
-                )}
-              </a>
-              <ActionForm action={removeQuickFile} className="absolute -right-2 -top-2">
-                <>
-                  <input type="hidden" name="file_id" value={f.id} />
-                  <Submit confirm="Hapus berkas hasil analisa ini?" className="grid size-7 place-items-center rounded-full border border-line bg-white text-critical shadow-soft">
-                    <Trash2 size={13} aria-label="Hapus berkas" />
-                  </Submit>
-                </>
-              </ActionForm>
-            </li>
-          ))}
-        </ul>
-      )}
-      <ActionForm action={attachQuickFile} className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <>
-          <input type="hidden" name="id" value={r.id} />
-          <label className="sr-only" htmlFor={`f-${r.id}`}>Berkas hasil analisa</label>
-          <input
-            id={`f-${r.id}`}
-            type="file"
-            name="file"
-            accept="image/jpeg,image/png,image/webp,application/pdf"
-            capture="environment"
-            required
-            className="min-w-0 flex-1 text-[13px] text-body file:mr-3 file:rounded-md file:border-0 file:bg-sand file:px-3 file:py-2 file:text-[13px] file:font-semibold file:text-navy"
-          />
-          <Submit className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-copper px-4 text-[13px] font-semibold text-deep hover:brightness-95 disabled:opacity-60">
-            <Send size={14} aria-hidden="true" /> Kirim ke pendaftaran
-          </Submit>
-        </>
-      </ActionForm>
-    </div>
-  );
-}
-
-function Card({ r }: { r: StaffQuickRegistration }) {
+function Card({ r, templates }: { r: StaffQuickRegistration; templates: string[] }) {
   const wa = `https://wa.me/${r.phone}?text=${encodeURIComponent(`Halo ${r.name}, kami dari ${r.branch_name} terkait pendaftaran ${r.ticket}.`)}`;
   return (
     <li className={`${card} p-5`}>
@@ -119,7 +65,7 @@ function Card({ r }: { r: StaffQuickRegistration }) {
           </>
         )}
       </dl>
-      <Files r={r} />
+      <AnalysisSection r={r} templates={templates} />
       <ActionForm action={updateQuickRegistration} className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
         <>
           <input type="hidden" name="id" value={r.id} />
@@ -146,6 +92,8 @@ export default async function Pendaftaran({ searchParams }: Props) {
   const qs = new URLSearchParams({ ...(q.cabang ? { branch: q.cabang } : {}), ...(status ? { status } : {}) });
   const res = await staffFetch(`/v1/staff/quick-registrations?${qs}`);
   const data = res.ok ? staffQuickRegistrationListSchema.parse(await res.json()) : { items: [], summary: [] };
+  const tr = await staffFetch("/v1/staff/recommendation-templates");
+  const templates = tr.ok ? recommendationTemplatesViewSchema.parse(await tr.json()).items : [];
   const href = (cabang?: string, st?: string) => {
     const p = new URLSearchParams({ ...(cabang ? { cabang } : {}), ...(st ? { status: st } : {}) });
     return `/pendaftaran${p.size ? `?${p}` : ""}`;
@@ -166,7 +114,7 @@ export default async function Pendaftaran({ searchParams }: Props) {
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-copper-light">Form Cepat · {me.clinic_slug ?? "klinik"}</p>
             <h1 className="mt-2 text-[34px] leading-10 md:text-[44px] md:leading-[52px]">Pendaftaran cabang</h1>
-            <p className="mt-2 max-w-xl text-[15px] leading-6 text-white/70">Daftarkan pasien dalam hitungan detik, kirim hasil analisa kulit ke pendaftarannya, lalu tindak lanjuti lewat WhatsApp.</p>
+            <p className="mt-2 max-w-xl text-[15px] leading-6 text-white/70">Daftarkan pasien dalam hitungan detik, kirim seri hasil analisa kulit (zoom, tandai, catat, beri rekomendasi), lalu tindak lanjuti lewat WhatsApp.</p>
           </div>
           <PoweredByAevia tone="light" className="rounded-pill bg-white/10 px-3 py-1.5" />
         </div>
@@ -279,7 +227,7 @@ export default async function Pendaftaran({ searchParams }: Props) {
           {QUICK_STATUSES.map((s) => <Link key={s} href={href(q.cabang, s)} className={pill(status === s)}>{QUICK_STATUS_LABELS[s]}</Link>)}
         </nav>
         {data.items.length ? (
-          <ul className="mt-6 space-y-4">{data.items.map((r) => <Card key={r.id} r={r} />)}</ul>
+          <ul className="mt-6 space-y-4">{data.items.map((r) => <Card key={r.id} r={r} templates={templates} />)}</ul>
         ) : (
           <p className={`${card} mt-6 p-8 text-center text-base text-body`}>Belum ada pendaftaran untuk pilihan ini.</p>
         )}

@@ -523,6 +523,8 @@ export const quickRegistrations = pgTable("quick_registrations", {
   preferredTime: text("preferred_time", { enum: ["pagi", "siang", "sore", "malam"] }),
   status: text("status", { enum: ["new", "contacted", "booked", "done", "cancelled"] }).notNull().default("new"),
   staffNote: text("staff_note"),
+  analysisNote: text("analysis_note"),
+  recommendations: jsonb("recommendations").$type<string[]>().notNull().default([]),
   source: text("source", { enum: ["form", "qr", "staff", "simulation"] }).notNull().default("form"),
   utm: jsonb("utm").$type<Record<string, string>>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -537,6 +539,16 @@ export const quickRegistrationFiles = pgTable("quick_registration_files", {
   storageKey: text("storage_key").notNull(),
   contentType: text("content_type").notNull(),
   bytes: integer("bytes").notNull(),
+  caption: text("caption"),
+  annotations: jsonb("annotations").$type<unknown[]>().notNull().default([]),
   createdBy: uuid("created_by").references(() => staff.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Template rekomendasi hasil analisa per klinik (satu baris per klinik). */
+export const clinicRecommendationTemplates = pgTable("clinic_recommendation_templates", {
+  clinicId: uuid("clinic_id").primaryKey().references(() => clinics.id, { onDelete: "cascade" }),
+  items: jsonb("items").$type<string[]>().notNull().default([]),
+  updatedBy: uuid("updated_by").references(() => staff.id),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

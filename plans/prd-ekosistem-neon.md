@@ -8,7 +8,7 @@
 | --- | --- |
 | Keputusan database: **Neon untuk semua** | ✅ Disetujui 2026-12-06 |
 | Keputusan hosting: **tanpa Vercel & Supabase** | ✅ Ditegaskan Dokter 2026-12-06 |
-| Fase 1 — Database AEVIA di Neon | 🟡 Struktur siap (project `aevia`, 19 migrasi, RLS teruji). Sisa: sambungkan API ke Neon lewat Hyperdrive (dibantu Dokter), isi konfigurasi DrMetz (baru, tanpa salin dari Supabase) |
+| Fase 1 — Database AEVIA di Neon | 🟡 Struktur siap (project `aevia`, 21 migrasi, RLS teruji). Sisa: sambungkan API ke Neon lewat Hyperdrive (dibantu Dokter), isi konfigurasi DrMetz (baru, tanpa salin dari Supabase) |
 | Fase 2 — API AEVIA ke Cloudflare Workers | ✅ Live di https://api.aevia.biz.id (cadangan: aevia-api.projectcuan15.workers.dev). Diuji langsung: health 200, OpenAPI 100 path, 404, query ke Neon via Hyperdrive (~0,26 dtk). Secret Mailketing terpasang sebagai Secret oleh Dokter. Sisa: uji login OTP setelah data DrMetz diisi |
 | Fase 3 — Foto ke R2, tugas terjadwal ke Cron Triggers | ✅ Cron tiap menit jalan di produksi; unggah ke R2 teruji di produksi (hasil analisa kulit Form Cepat) |
 | Fase 4 — Web pasien & console ke Workers | ⬜ Belum mulai |
@@ -19,6 +19,7 @@
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 2026-12-06 | Hasil analisa tahap 1 (zoom, anotasi, keterangan, catatan, template rekomendasi, seri 10 foto, kompres otomatis). Migrasi 0021 diterapkan ke Neon; deploy Worker menunggu izin. |
 | 2026-12-06 | Keputusan awal: Cloudflare D1, tanpa Neon. Fondasi D1 dibangun (commit 9e2aedc). |
 | 2026-12-06 | **Keputusan diubah: semua database di Neon.** Alasan: kliniksistem, beauty-code-tracker, workspacedrmetz, dan qilens ternyata sudah di Neon; AEVIA sendiri Postgres. Fondasi D1 dihapus dari kode (tetap ada di riwayat git, commit 9e2aedc). PRD ini dibuat. |
 | 2026-12-06 | Fase 1: project Neon `aevia` dibuat (Singapura, Postgres 17, id `rapid-art-54171013`). 19 migrasi dijalankan lewat konektor Neon (jaringan sesi ini tidak bisa konek langsung). Hasil: 39 tabel (sama dengan Supabase), RLS di 38 tabel, role `aevia_app` bukan superuser & tanpa BYPASSRLS, uji isolasi antarklinik lulus. |

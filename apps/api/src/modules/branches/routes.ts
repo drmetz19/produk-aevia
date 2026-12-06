@@ -5,6 +5,9 @@ import {
   QUICK_FILE_TYPES,
   errorSchema,
   quickFileSchema,
+  quickFileUpdateSchema,
+  recommendationTemplatesSchema,
+  recommendationTemplatesViewSchema,
   staffQuickIntakeSchema,
   publicBranchListSchema,
   quickRegistrationInputSchema,
@@ -90,6 +93,21 @@ export const branchRoutes: RoutePlugin<{ ctx: AuthCtx; storage: StorageProvider 
         .header("content-disposition", "inline")
         .send(Buffer.from(f.data));
     },
+  );
+  app.patch(
+    "/v1/staff/quick-registration-files/:fileId",
+    { schema: { tags: ["cabang"], summary: "Ubah keterangan / anotasi foto hasil analisa.", params: fileParam, body: quickFileUpdateSchema, response: { 200: quickFileSchema } }, preHandler: guard },
+    async (req) => svc.updateQuickFile(sc(req), req.params.fileId, req.body),
+  );
+  app.get(
+    "/v1/staff/recommendation-templates",
+    { schema: { tags: ["cabang"], summary: "Template rekomendasi hasil analisa milik klinik (bawaan bila belum diatur).", response: { 200: recommendationTemplatesViewSchema } }, preHandler: guard },
+    async (req) => svc.getRecommendationTemplates(sc(req)),
+  );
+  app.put(
+    "/v1/staff/recommendation-templates",
+    { schema: { tags: ["cabang"], summary: "Atur template rekomendasi (admin klinik).", body: recommendationTemplatesSchema, response: { 200: recommendationTemplatesViewSchema } }, preHandler: requireRole(ctx.secret, ctx.now, "clinic_admin") },
+    async (req) => svc.saveRecommendationTemplates(sc(req), req.body.items),
   );
   app.delete(
     "/v1/staff/quick-registration-files/:fileId",

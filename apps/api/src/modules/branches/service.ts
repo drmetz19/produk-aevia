@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 import {
+  DEFAULT_RECOMMENDATIONS,
+  MAX_QUICK_FILES,
   MAX_QUICK_FILE_BYTES,
   QUICK_FILE_TYPES,
   QUICK_SERVICE_LABELS,
@@ -13,16 +15,25 @@ import {
   type QuickRegistrationInput,
   type StaffQuickRegistration,
   type quickRegistrationListQuerySchema,
+  type quickFileUpdateSchema,
   type quickRegistrationUpdateSchema,
+  type Annotation,
 } from "@aevia/core";
-import { clinicBranches, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrationFiles, quickRegistrations, writeAudit, type Db, type Tx } from "@aevia/db";
+import { clinicBranches, clinicRecommendationTemplates, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrationFiles, quickRegistrations, writeAudit, type Db, type Tx } from "@aevia/db";
 import type { StorageProvider } from "../../storage";
 import { AuthError } from "../auth/otp";
 
 type Branch = typeof clinicBranches.$inferSelect;
 type Reg = typeof quickRegistrations.$inferSelect;
 type RegFile = typeof quickRegistrationFiles.$inferSelect;
-const fileView = (f: RegFile): QuickFile => ({ id: f.id, content_type: f.contentType as QuickFile["content_type"], bytes: f.bytes, created_at: f.createdAt.toISOString() });
+const fileView = (f: RegFile): QuickFile => ({
+  id: f.id,
+  content_type: f.contentType as QuickFile["content_type"],
+  bytes: f.bytes,
+  created_at: f.createdAt.toISOString(),
+  caption: f.caption,
+  annotations: f.annotations as Annotation[],
+});
 const REG_NOT_FOUND = () => new AuthError(404, "registration_not_found", "Pendaftaran ini belum ditemukan di klinik Anda.");
 
 const CLINIC_NOT_FOUND = () => new AuthError(404, "clinic_not_found", "Klinik yang Anda cari belum kami temukan. Periksa kembali tautan dari klinik Anda.");
@@ -152,6 +163,8 @@ const view = (r: Reg, b: Pick<Branch, "slug" | "name">, files: RegFile[] = []): 
   source: r.source,
   created_at: r.createdAt.toISOString(),
   files: files.filter((f) => f.registrationId === r.id).map(fileView),
+  analysis_note: r.analysisNote,
+  recommendations: r.recommendations,
 });
 
 export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quickRegistrationListQuerySchema>) {
@@ -171,7 +184,7 @@ export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quic
       .orderBy(desc(quickRegistrations.createdAt), desc(quickRegistrations.id))
       .limit(q.limit);
     const ids = rows.map((x) => x.r.id);
-    const files = ids.length ? await tx.select().from(quickRegistrationFiles).where(inArray(quickRegistrationFiles.registrationId, ids)).orderBy(desc(quickRegistrationFiles.createdAt)) : [];
+    const files = ids.length ? await tx.select().from(quickRegistrationFiles).where(inArray(quickRegistrationFiles.registrationId, ids)).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id)) : [];
     return {
       items: rows.map((x) => view(x.r, x, files)),
       summary: branches.map((b) => {
@@ -188,7 +201,13 @@ export async function updateQuickRegistration(c: StaffCtx, id: string, body: z.i
     if (!before) throw REG_NOT_FOUND();
     const [row] = await tx
       .update(quickRegistrations)
-      .set({ ...(body.status ? { status: body.status } : {}), ...(body.staff_note !== undefined ? { staffNote: body.staff_note } : {}), updatedAt: c.now })
+      .set({
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.staff_note !== undefined ? { staffNote: body.staff_note } : {}),
+        ...(body.analysis_note !== undefined ? { analysisNote: body.analysis_note || null } : {}),
+        ...(body.recommendations !== undefined ? { recommendations: Array.from(new Set(body.recommendations)) } : {}),
+        updatedAt: c.now,
+      })
       .where(eq(quickRegistrations.id, id))
       .returning();
     // Majukan fase lead CRM: sudah dihubungi → contacted (hanya maju dari `new`).
@@ -200,9 +219,9 @@ export async function updateQuickRegistration(c: StaffCtx, id: string, body: z.i
         await tx.insert(events).values({ clinicId: c.clinicId, type: "contact.stage_changed", payload: { contact_id: ct.id, patient_id: ct.patientId, stage: "contacted", previous_stage: "new", mode: "manual" }, createdAt: c.now });
       }
     }
-    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.update", before: { status: before.status }, after: { status: row!.status, note_changed: body.staff_note !== undefined }, at: c.now });
+    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.update", before: { status: before.status }, after: { status: row!.status, note_changed: body.staff_note !== undefined, analysis_changed: body.analysis_note !== undefined || body.recommendations !== undefined }, at: c.now });
     const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(eq(clinicBranches.id, row!.branchId));
-    const files = await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, id)).orderBy(desc(quickRegistrationFiles.createdAt));
+    const files = await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, id)).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id));
     return view(row!, b!, files);
   });
 }
@@ -248,6 +267,8 @@ export async function attachQuickFile(c: StaffCtx & { storage: StorageProvider }
   return c.db.withTenant(c.clinicId, async (tx) => {
     const [reg] = await tx.select({ id: quickRegistrations.id }).from(quickRegistrations).where(eq(quickRegistrations.id, id));
     if (!reg) throw REG_NOT_FOUND();
+    const [n] = await tx.select({ n: sql<number>`count(*)::int` }).from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, id));
+    if ((n?.n ?? 0) >= MAX_QUICK_FILES) throw new AuthError(409, "too_many_files", `Satu pendaftaran maksimal ${MAX_QUICK_FILES} foto/berkas. Hapus salah satu dulu bila ingin menambah.`);
     await c.storage.put(key, data, mime);
     try {
       const [row] = await tx
@@ -280,6 +301,40 @@ export async function removeQuickFile(c: StaffCtx & { storage: StorageProvider }
     return f.storageKey;
   });
   await c.storage.remove(key);
+}
+
+/** Ubah keterangan / anotasi satu foto hasil analisa. */
+export async function updateQuickFile(c: StaffCtx, fileId: string, body: z.infer<typeof quickFileUpdateSchema>): Promise<QuickFile> {
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const [f] = await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.id, fileId));
+    if (!f) throw new AuthError(404, "file_not_found", "Berkas ini belum ditemukan.");
+    const [row] = await tx
+      .update(quickRegistrationFiles)
+      .set({ ...(body.caption !== undefined ? { caption: body.caption || null } : {}), ...(body.annotations !== undefined ? { annotations: body.annotations } : {}) })
+      .where(eq(quickRegistrationFiles.id, fileId))
+      .returning();
+    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: f.registrationId, action: "quick_registration.file_update", after: { file_id: fileId, annotations: body.annotations?.length, caption_changed: body.caption !== undefined }, at: c.now });
+    return fileView(row!);
+  });
+}
+
+/** Template rekomendasi klinik; bila belum diatur → bawaan AEVIA. */
+export async function getRecommendationTemplates(c: StaffCtx) {
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const [t] = await tx.select().from(clinicRecommendationTemplates).where(eq(clinicRecommendationTemplates.clinicId, c.clinicId));
+    return t ? { items: t.items, is_default: false } : { items: [...DEFAULT_RECOMMENDATIONS], is_default: true };
+  });
+}
+
+export async function saveRecommendationTemplates(c: StaffCtx, items: string[]) {
+  const clean = Array.from(new Set(items.map((x) => x.trim()).filter(Boolean)));
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    await tx
+      .insert(clinicRecommendationTemplates)
+      .values({ clinicId: c.clinicId, items: clean, updatedBy: c.staffId, updatedAt: c.now })
+      .onConflictDoUpdate({ target: clinicRecommendationTemplates.clinicId, set: { items: clean, updatedBy: c.staffId, updatedAt: c.now } });
+    return { items: clean, is_default: false };
+  });
 }
 
 export const serviceLabel = (s: keyof typeof QUICK_SERVICE_LABELS) => QUICK_SERVICE_LABELS[s];

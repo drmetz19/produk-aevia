@@ -19,3 +19,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     },
   });
 }
+
+/** Simpan keterangan / anotasi foto. */
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return Response.json({ message: "Berkas tidak dikenal." }, { status: 404 });
+  const token = (await cookies()).get(STAFF_COOKIE)?.value;
+  if (!token) return Response.json({ message: "Sesi berakhir. Silakan masuk kembali." }, { status: 401 });
+  const res = await fetch(`${API_URL}/v1/staff/quick-registration-files/${id}`, { method: "PATCH", cache: "no-store", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: await req.text() });
+  return Response.json(await res.json().catch(() => ({})), { status: res.status });
+}
