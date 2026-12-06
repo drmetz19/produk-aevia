@@ -1,6 +1,4 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { eq, like, not } from "drizzle-orm";
-import { clinics, webhookEndpoints, type Db } from "@aevia/db";
 
 const PREFIX = "enc:v1:";
 
@@ -32,17 +30,4 @@ export function decryptSecret(stored: string, key: Uint8Array): string {
   const d = createDecipheriv("aes-256-gcm", key, iv!);
   d.setAuthTag(tag!);
   return Buffer.concat([d.update(ct!), d.final()]).toString("utf8");
-}
-
-/** Migrasi data idempoten: enkripsi rahasia webhook yang masih polos. Aman dijalankan tiap start. */
-export async function reencryptWebhookSecrets(db: Db, key: Uint8Array): Promise<number> {
-  let n = 0;
-  for (const { id } of await db.db.select({ id: clinics.id }).from(clinics)) {
-    n += await db.withTenant(id, async (tx) => {
-      const rows = await tx.select({ id: webhookEndpoints.id, secret: webhookEndpoints.secret }).from(webhookEndpoints).where(not(like(webhookEndpoints.secret, `${PREFIX}%`)));
-      for (const r of rows) await tx.update(webhookEndpoints).set({ secret: encryptSecret(r.secret, key) }).where(eq(webhookEndpoints.id, r.id));
-      return rows.length;
-    });
-  }
-  return n;
 }

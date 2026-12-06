@@ -1,14 +1,21 @@
 {
-  // API Aevia di Cloudflare Workers. Ganti id di bawah setelah resource dibuat (lihat docs/deploy-cloudflare.md).
+  // API Aevia di Cloudflare Workers + D1 + R2. Ganti database_id setelah D1 dibuat (lihat docs/deploy-cloudflare.md).
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "aevia-api",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
   "alias": {
-    "@electric-sql/pglite": "./src/worker/pglite-stub.ts"
+    "miniflare": "./src/worker/miniflare-stub.ts"
   },
-  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "GANTI_DENGAN_ID_HYPERDRIVE" }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "aevia",
+      "database_id": "GANTI_DENGAN_ID_D1",
+      "migrations_dir": "../../packages/db/migrations-d1"
+    }
+  ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "aevia-files" }],
   "triggers": { "crons": ["* * * * *"] },
   "vars": {

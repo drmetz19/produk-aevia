@@ -9,7 +9,7 @@ import { createDb, seed, type Db } from "@aevia/db";
 import { buildApp } from "../../app";
 import { createLocalStorage } from "../../storage";
 import { dispatchOnce, MAX_ATTEMPTS, RETRY_DELAYS_MS } from "./dispatcher";
-import { decryptSecret, encryptSecret, reencryptWebhookSecrets, resolveEncryptionKey } from "./crypto";
+import { decryptSecret, encryptSecret, resolveEncryptionKey } from "./crypto";
 
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
@@ -443,24 +443,6 @@ describe("rahasia webhook terenkripsi at-rest", () => {
     expect(t.status).toBe("delivered");
     const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(hits.at(-1)!.headers["x-aevia-signature"]!)!;
     expect(createHmac("sha256", w.secret).update(`${m[1]}.${hits.at(-1)!.body}`).digest("hex")).toBe(m[2]);
-  });
-  it("migrasi: rahasia lama yang polos dienkripsi ulang (idempoten) dan tetap dipakai menandatangani", async () => {
-    const w = (await call("POST", "/v1/staff/integrations/webhooks", adminA, { url: "https://contoh.id/legacy", events: ["*"] })).json();
-    await db.db.execute(sql`UPDATE webhook_endpoints SET secret = 'whsec_lama_polos' WHERE id = ${w.id}`);
-    // dispatcher menoleransi nilai lama sebelum migrasi
-    hits.length = 0;
-    const t1 = (await call("POST", `/v1/staff/integrations/webhooks/${w.id}/test`, adminA)).json();
-    expect(t1.status).toBe("delivered");
-    const sig = (h: Call, s: string) => createHmac("sha256", s).update(`${/t=(\d+)/.exec(h.headers["x-aevia-signature"]!)![1]}.${h.body}`).digest("hex");
-    expect(hits.at(-1)!.headers["x-aevia-signature"]).toContain(sig(hits.at(-1)!, "whsec_lama_polos"));
-    expect(await reencryptWebhookSecrets(db, ENC)).toBe(1);
-    expect(await reencryptWebhookSecrets(db, ENC)).toBe(0);
-    const [r] = await rows<{ secret: string }>(sql`SELECT secret FROM webhook_endpoints WHERE id = ${w.id}`);
-    expect(r!.secret).toMatch(/^enc:v1:/);
-    expect(decryptSecret(r!.secret, ENC)).toBe("whsec_lama_polos");
-    hits.length = 0;
-    await call("POST", `/v1/staff/integrations/webhooks/${w.id}/test`, adminA);
-    expect(hits.at(-1)!.headers["x-aevia-signature"]).toContain(sig(hits.at(-1)!, "whsec_lama_polos"));
   });
   it("ENCRYPTION_KEY: hex 64 atau base64 32 byte diterima; panjang salah ditolak", () => {
     expect(resolveEncryptionKey("ab".repeat(32))).toHaveLength(32);

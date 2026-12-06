@@ -82,7 +82,7 @@ export async function issuePasswordLink(ctx: AuthCtx, email: string, purpose: "s
   const now = ctx.now();
   const hourAgo = new Date(now.getTime() - 60 * 60_000);
   const [recent] = await ctx.db.db
-    .select({ n: sql<number>`count(*)::int` })
+    .select({ n: sql<number>`cast(count(*) as integer)` })
     .from(passwordTokens)
     .where(and(eq(passwordTokens.email, email), gt(passwordTokens.createdAt, hourAgo)));
   if ((recent?.n ?? 0) >= LINK_REQUESTS_PER_HOUR) {

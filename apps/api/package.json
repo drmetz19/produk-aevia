@@ -11,7 +11,6 @@
     "build": "tsc -p .",
     "typecheck": "tsc -p .",
     "test": "vitest run --hookTimeout=60000",
-    "build:vercel": "node scripts/build-vercel.mjs",
     "dev:cf": "wrangler dev",
     "deploy:cf": "wrangler deploy"
   },

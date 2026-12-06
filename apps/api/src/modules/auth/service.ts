@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Role } from "@aevia/core";
-import { findClinicBySlug, patients, platformAdmins, staff, type Db } from "@aevia/db";
+import { findClinicBySlug, onPatientCreated, patients, platformAdmins, staff, type Db } from "@aevia/db";
 import { AuthError, checkOtp, issueOtp } from "./otp";
 import type { OtpSender } from "./otp-sender";
 import { signToken, TOKEN_TTL_SECONDS } from "./tokens";
@@ -32,8 +32,13 @@ export async function verifyPatientOtp(ctx: AuthCtx, slug: string, email: string
   if (!clinic) throw clinicNotFound();
   await checkOtp(ctx.db, ctx.secret, { subjectType: "patient", clinicId: clinic.id, email }, code, ctx.now());
   const patientId = await ctx.db.withTenant(clinic.id, async (tx) => {
-    await tx.insert(patients).values({ clinicId: clinic.id, email, createdAt: ctx.now() }).onConflictDoNothing();
-    const [p] = await tx.select({ id: patients.id }).from(patients).where(eq(patients.email, email));
+    const now = ctx.now();
+    const created = await tx.insert(patients).values({ clinicId: clinic.id, email, createdAt: now }).onConflictDoNothing().returning({ id: patients.id });
+    if (created[0]) {
+      await onPatientCreated(tx, clinic.id, created[0].id, now); // dulu trigger Postgres patients_contact
+      return created[0].id;
+    }
+    const [p] = await tx.select({ id: patients.id }).from(patients).where(and(eq(patients.clinicId, clinic.id), eq(patients.email, email)));
     return p!.id;
   });
   const token = await signToken(ctx.secret, { sub: patientId, clinic_id: clinic.id, role: "patient" }, ctx.now());

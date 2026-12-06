@@ -29,7 +29,7 @@ import { progressRoutes } from "./modules/progress/routes";
 import { settingsRoutes } from "./modules/settings/routes";
 import { isStaffActive } from "./modules/settings/team";
 import { consentRoutes } from "./modules/consents/routes";
-import { reencryptWebhookSecrets, resolveEncryptionKey } from "./modules/integrations/crypto";
+import { resolveEncryptionKey } from "./modules/integrations/crypto";
 import { ClaudeProvider } from "./modules/llm/claude";
 import { createLlmEngine } from "./modules/llm/engine";
 import { integrationRoutes } from "./modules/integrations/routes";
@@ -63,16 +63,14 @@ export interface AppDeps {
   /** Batas waktu pemuatan plugin Fastify (ms). Worker memakai 0 (tanpa batas): jam di Workers tidak berjalan selama CPU sibuk. */
   pluginTimeout?: number;
   /** Migrasi data saat start (enkripsi ulang rahasia webhook lama). Worker mematikannya: tidak boleh ada I/O sebelum permintaan pertama. */
-  startupDataMigration?: boolean;
 }
 
 const isTestEnv = () => process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
 
 /** Dipakai server lokal dan (nanti) Vercel Function: tidak membuka port di sini. */
-export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog, swaggerUi: withSwaggerUi = true, pluginTimeout, startupDataMigration = true }: AppDeps) {
+export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog, swaggerUi: withSwaggerUi = true, pluginTimeout }: AppDeps) {
   const ctx = { db, secret: resolveSecret(jwtSecret), sender: otpSender, now, consoleUrl: consoleUrl ?? consoleUrlFromEnv() };
   const encKey = encryptionKey ?? resolveEncryptionKey();
-  if (startupDataMigration) await reencryptWebhookSecrets(db, encKey); // migrasi data idempoten: rahasia webhook lama → terenkripsi
   const provider = llmProvider ?? (anthropicApiKey && !isTestEnv() ? new ClaudeProvider(anthropicApiKey) : undefined);
   const llm = createLlmEngine({ db, provider, now, timeoutMs: llmTimeoutMs, log: llmLog ?? (isTestEnv() ? undefined : (m) => console.warn(m)) });
   const files = storage ?? storageFromEnv(ctx.secret);

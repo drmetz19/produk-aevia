@@ -23,7 +23,7 @@ afterAll(async () => {
 
 const call = (method: "GET" | "POST", url: string, token: string | null, payload?: object) =>
   app.inject({ method, url, payload, headers: token ? { authorization: `Bearer ${token}` } : {} });
-const rows = async <T>(q: ReturnType<typeof sql>) => ((await db.db.execute(q)) as unknown as { rows: T[] }).rows;
+const rows = <T>(q: ReturnType<typeof sql>) => db.rows<T>(q);
 
 async function staffToken(email: string) {
   await app.inject({ method: "POST", url: "/v1/staff/auth/otp", payload: { email } });
@@ -39,52 +39,62 @@ async function patient(slug: string, email: string) {
 let adminA: string;
 let pro: string;
 let adminB: string;
-let programId: string;
 
 beforeAll(async () => {
   adminA = await staffToken("admin@drmetz.test");
   pro = await staffToken("dr.metz@drmetz.test");
   adminB = await staffToken("admin@demo-partner.test");
-  programId = (await call("GET", "/v1/clinics/drmetz/programs", null)).json().programs[0].id;
 }, 300_000);
 
 const form = (over: Record<string, unknown> = {}) => ({
   name: "Rina Setiawati",
   phone: "0812-1111-2222",
   email: "rina@contoh.test",
-  source: "walk_in",
-  concerns: ["pigmentation", "dull", "pigmentation"],
-  duration: "gt_1y",
-  severity: 7,
-  treatments: ["actives"],
-  goals: ["even_bright"],
-  program_id: null,
+  complaint: "Flek di pipi sejak setahun, kulit kusam.",
+  medical_record: "RM-0042, peeling 2025",
+  links: [
+    { url: "https://analyzer.contoh.test/r/abc123", source: "qr" },
+    { url: "lab.contoh.test/hasil/9", source: "manual" },
+    { url: "https://analyzer.contoh.test/r/abc123", source: "manual" },
+  ],
   notes: "Datang bersama kakaknya.",
   consent: true,
   ...over,
 });
 
-describe("Form Pasien Baru (staf console)", () => {
+describe("Simple form pasien baru (staf console)", () => {
   let contactId: string;
 
   it("admin menyimpan intake: nomor dirapikan, pilihan ganda tidak dobel, tercatat di audit", async () => {
-    const r = await call("POST", "/v1/staff/contacts", adminA, form({ program_id: programId }));
+    const r = await call("POST", "/v1/staff/contacts", adminA, form());
     expect(r.statusCode).toBe(201);
     const c = r.json().contact;
     contactId = c.id;
     expect(c).toMatchObject({ name: "Rina Setiawati", phone: "6281211112222", source: "walk_in", source_label: "Datang langsung", stage: "new" });
-    expect(c.intake).toMatchObject({ concerns: ["pigmentation", "dull"], duration: "gt_1y", severity: 7, program_id: programId, consent_recorded: true });
-    expect(c.intake.program_name).toEqual(expect.any(String));
+    expect(c.intake).toMatchObject({ form: "simple", complaint: "Flek di pipi sejak setahun, kulit kusam.", medical_record: "RM-0042, peeling 2025", consent_recorded: true });
+    // link tanpa https dirapikan, link dobel dibuang
+    expect(c.intake.links).toEqual([
+      { url: "https://analyzer.contoh.test/r/abc123", source: "qr" },
+      { url: "https://lab.contoh.test/hasil/9", source: "manual" },
+    ]);
     expect(c.intake.recorded_by).toEqual(expect.any(String));
     const audit = await rows<{ action: string; actor_type: string }>(sql`select action, actor_type from audit_logs where entity_id = ${contactId}`);
     expect(audit).toContainEqual({ action: "staff.contact.create", actor_type: "staff" });
   });
 
-  it("tanpa persetujuan atau tanpa keluhan ditolak dengan pesan yang jelas", async () => {
+  it("cukup nama + telepon; tanpa persetujuan, tanpa nama, atau link bukan alamat web ditolak", async () => {
+    const min = await call("POST", "/v1/staff/contacts", adminA, { name: "Sari Minimal", phone: "0813 0000 0009", consent: true });
+    expect(min.statusCode).toBe(201);
+    expect(min.json().contact.intake).toMatchObject({ form: "simple", complaint: null, medical_record: null, links: [] });
+    expect(min.json().contact.source).toBe("walk_in");
     const a = await call("POST", "/v1/staff/contacts", adminA, form({ phone: "0813 0000 0001", email: "", consent: false }));
     expect(a.statusCode).toBe(400);
-    const b = await call("POST", "/v1/staff/contacts", adminA, form({ phone: "0813 0000 0002", email: "", concerns: [] }));
+    const b = await call("POST", "/v1/staff/contacts", adminA, form({ phone: "0813 0000 0002", email: "", name: "" }));
     expect(b.statusCode).toBe(400);
+    const c = await call("POST", "/v1/staff/contacts", adminA, form({ phone: "0813 0000 0003", email: "", links: [{ url: "javascript:alert(1)", source: "qr" }] }));
+    expect(c.statusCode).toBe(400);
+    const d = await call("POST", "/v1/staff/contacts", adminA, form({ phone: "0813 0000 0004", email: "", form: "slimming" }));
+    expect(d.statusCode).toBe(400);
   });
 
   it("nomor WA yang sama tidak membuat data ganda (409 + id yang ada)", async () => {
@@ -95,7 +105,7 @@ describe("Form Pasien Baru (staf console)", () => {
 
   it("daftar: terbaru di atas, bisa dicari nomor; klinik lain tidak melihatnya", async () => {
     clock = new Date(clock.getTime() + 60_000);
-    await call("POST", "/v1/staff/contacts", adminA, form({ name: "Budi", phone: "0857 2222 3333", email: "", source: "whatsapp", concerns: ["body"] }));
+    await call("POST", "/v1/staff/contacts", adminA, form({ name: "Budi", phone: "0857 2222 3333", email: "", source: "whatsapp", links: [] }));
     const list = (await call("GET", "/v1/staff/contacts", pro)).json().contacts;
     expect(list[0].name).toBe("Budi");
     const found = (await call("GET", "/v1/staff/contacts?q=1111", adminA)).json().contacts;
@@ -123,7 +133,7 @@ describe("Form Pasien Baru (staf console)", () => {
     const p = await patient("drmetz", "rina@contoh.test");
     const r = (await call("GET", `/v1/staff/patients/${p.id}/intake`, pro)).json();
     expect(r.contact).toMatchObject({ id: contactId, patient_id: p.id });
-    expect(r.contact.intake.concerns).toEqual(["pigmentation", "dull"]);
+    expect(r.contact.intake.complaint).toBe("Flek di pipi sejak setahun, kulit kusam.");
     const none = await patient("drmetz", "tanpa-intake@contoh.test");
     expect((await call("GET", `/v1/staff/patients/${none.id}/intake`, pro)).json().contact?.intake ?? null).toBeNull();
   });

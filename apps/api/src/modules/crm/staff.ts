@@ -1,7 +1,7 @@
-import { and, desc, eq, ilike, or } from "drizzle-orm";
+import { and, desc, eq, like, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { LEAD_STAGE_INFO, contactIntakeSchema, sourceLabel, type NewPatientIntake, type StaffContact, type staffContactListQuerySchema, type staffStageBodySchema } from "@aevia/core";
-import { contactStageHistory, contacts, events, programs, staff, writeAudit, type Db, type Tx } from "@aevia/db";
+import { auditLogs, contactStageHistory, contacts, events, staff, type Db } from "@aevia/db";
 import { AuthError } from "../auth/otp";
 import { changeStage, type Ctx } from "./service";
 
@@ -30,8 +30,6 @@ export function staffView(r: Row): StaffContact {
   };
 }
 
-const audit = (tx: Tx, c: StaffCtx, entityId: string, action: string, after: Record<string, unknown> = {}) =>
-  writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "contact", entityId, action, before: null, after: { via: "console", ...after }, at: c.now });
 
 /**
  * Simpan isi Form Pasien Baru. Nomor WA/email yang sudah tercatat tidak membuat data ganda:
@@ -42,52 +40,49 @@ export async function createFromIntake(c: StaffCtx, b: NewPatientIntake) {
     const [dupe] = await tx
       .select({ id: contacts.id, name: contacts.name })
       .from(contacts)
-      .where(or(eq(contacts.phone, b.phone), b.email ? eq(contacts.email, b.email) : undefined));
+      .where(and(eq(contacts.clinicId, c.clinicId), or(eq(contacts.phone, b.phone), b.email ? eq(contacts.email, b.email) : undefined)));
     if (dupe) throw new AuthError(409, "contact_exists", `Pasien dengan nomor atau email ini sudah tercatat${dupe.name ? ` atas nama ${dupe.name}` : ""}.`, { contact_id: dupe.id });
 
-    let programName: string | null = null;
-    if (b.program_id) {
-      const [p] = await tx.select({ name: programs.name }).from(programs).where(eq(programs.id, b.program_id));
-      if (!p) throw new AuthError(400, "program_not_found", "Program ini belum ditemukan di klinik Anda.");
-      programName = p.name;
-    }
-    const [me] = await tx.select({ name: staff.name }).from(staff).where(eq(staff.id, c.staffId));
+    const [me] = await tx.select({ name: staff.name }).from(staff).where(and(eq(staff.clinicId, c.clinicId), eq(staff.id, c.staffId)));
 
     const intake = contactIntakeSchema.parse({
-      concerns: b.concerns,
-      duration: b.duration,
-      severity: b.severity,
-      treatments: b.treatments,
-      goals: b.goals,
-      program_id: b.program_id,
-      program_name: programName,
+      form: b.form,
+      complaint: b.complaint,
+      medical_record: b.medical_record,
+      links: b.links,
       recorded_by: me?.name ?? null,
       recorded_at: c.now.toISOString(),
       consent_recorded: true,
     });
 
-    const [row] = await tx
-      .insert(contacts)
-      .values({
-        clinicId: c.clinicId,
-        name: b.name,
-        phone: b.phone,
-        email: b.email ?? null,
-        source: b.source,
-        sourceDetail: "Form Pasien Baru",
-        tags: ["form-admin"],
-        notes: b.notes || null,
-        intake,
-        createdByStaffId: c.staffId,
-        stage: "new",
-        stageChangedAt: c.now,
-        createdAt: c.now,
-        updatedAt: c.now,
-      })
-      .returning();
-    await tx.insert(contactStageHistory).values({ clinicId: c.clinicId, contactId: row!.id, fromStage: null, toStage: "new", mode: "manual", trigger: "console", actorType: "staff", actorId: c.staffId, at: c.now });
-    await audit(tx, c, row!.id, "staff.contact.create", { source: b.source, concerns: intake.concerns.length });
-    await tx.insert(events).values({ clinicId: c.clinicId, type: "contact.created", payload: { contact_id: row!.id, stage: "new" }, createdAt: c.now });
+    // D1 tidak punya transaksi interaktif: semua penulisan dikirim sekaligus dalam satu batch (atomik).
+    const id = crypto.randomUUID();
+    const [inserted] = await tx.batch([
+      tx
+        .insert(contacts)
+        .values({
+          id,
+          clinicId: c.clinicId,
+          name: b.name,
+          phone: b.phone,
+          email: b.email ?? null,
+          source: b.source,
+          sourceDetail: "Form pasien baru (simple)",
+          tags: ["form-admin"],
+          notes: b.notes || null,
+          intake,
+          createdByStaffId: c.staffId,
+          stage: "new",
+          stageChangedAt: c.now,
+          createdAt: c.now,
+          updatedAt: c.now,
+        })
+        .returning(),
+      tx.insert(contactStageHistory).values({ clinicId: c.clinicId, contactId: id, fromStage: null, toStage: "new", mode: "manual", trigger: "console", actorType: "staff", actorId: c.staffId, at: c.now }),
+      tx.insert(auditLogs).values({ clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "contact", entityId: id, action: "staff.contact.create", before: null, after: { via: "console", form: intake.form, links: intake.links.length }, at: c.now }),
+      tx.insert(events).values({ clinicId: c.clinicId, type: "contact.created", payload: { contact_id: id, stage: "new" }, createdAt: c.now }),
+    ]);
+    const row = inserted[0];
     return { contact: staffView(row!) };
   });
 }
@@ -100,16 +95,17 @@ export async function listRecent(c: StaffCtx, q: z.infer<typeof staffContactList
     let where;
     if (q.q && q.q.length >= 2) {
       const digits = q.q.replace(/\D/g, "").replace(/^0/, "");
-      where = or(ilike(contacts.name, `%${likeEscape(q.q)}%`), digits.length >= 4 ? ilike(contacts.phone, `%${digits}%`) : undefined);
+      // LIKE di SQLite tidak membedakan huruf besar/kecil untuk huruf latin.
+      where = or(sql`${contacts.name} like ${`%${likeEscape(q.q)}%`} escape '\\'`, digits.length >= 4 ? like(contacts.phone, `%${digits}%`) : undefined);
     }
-    const rows = await tx.select().from(contacts).where(where).orderBy(desc(contacts.createdAt), desc(contacts.id)).limit(q.limit);
+    const rows = await tx.select().from(contacts).where(and(eq(contacts.clinicId, c.clinicId), where)).orderBy(desc(contacts.createdAt), desc(contacts.id)).limit(q.limit);
     return { contacts: rows.map(staffView) };
   });
 }
 
 export async function getOne(c: StaffCtx, id: string) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const [row] = await tx.select().from(contacts).where(eq(contacts.id, id));
+    const [row] = await tx.select().from(contacts).where(and(eq(contacts.clinicId, c.clinicId), eq(contacts.id, id)));
     if (!row) throw new AuthError(404, "contact_not_found", NOT_FOUND);
     return { contact: staffView(row) };
   });
@@ -118,7 +114,7 @@ export async function getOne(c: StaffCtx, id: string) {
 /** Intake admin untuk pasien yang sudah punya akun (kontak tertaut lewat email yang sama). */
 export async function forPatient(c: StaffCtx, patientId: string) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const [row] = await tx.select().from(contacts).where(and(eq(contacts.patientId, patientId)));
+    const [row] = await tx.select().from(contacts).where(and(eq(contacts.clinicId, c.clinicId), eq(contacts.patientId, patientId)));
     return { contact: row ? staffView(row) : null };
   });
 }
