@@ -9,7 +9,7 @@
 | Keputusan database: **Neon untuk semua** | ✅ Disetujui 2026-12-06 |
 | Keputusan hosting: **tanpa Vercel & Supabase** | ✅ Ditegaskan Dokter 2026-12-06 |
 | Fase 1 — Database AEVIA di Neon | 🟡 Struktur siap (project `aevia`, 19 migrasi, RLS teruji). Sisa: sambungkan API ke Neon lewat Hyperdrive (dibantu Dokter), isi konfigurasi DrMetz (baru, tanpa salin dari Supabase) |
-| Fase 2 — API AEVIA ke Cloudflare Workers | ✅ Live di https://aevia-api.projectcuan15.workers.dev. Diuji langsung: health 200, OpenAPI 100 path, 404, query ke Neon via Hyperdrive (~0,26 dtk). Secret Mailketing terpasang sebagai Secret oleh Dokter. Sisa: uji login OTP setelah data DrMetz diisi |
+| Fase 2 — API AEVIA ke Cloudflare Workers | ✅ Live di https://api.aevia.biz.id (cadangan: aevia-api.projectcuan15.workers.dev). Diuji langsung: health 200, OpenAPI 100 path, 404, query ke Neon via Hyperdrive (~0,26 dtk). Secret Mailketing terpasang sebagai Secret oleh Dokter. Sisa: uji login OTP setelah data DrMetz diisi |
 | Fase 3 — Foto ke R2, tugas terjadwal ke Cron Triggers | ✅ Cron tiap menit jalan di produksi; unggah ke R2 teruji di produksi (hasil analisa kulit Form Cepat) |
 | Fase 4 — Web pasien & console ke Workers | ⬜ Belum mulai |
 | Fase 5 — Konektor ekosistem (KlinikSistem, BeautyCode) | ⬜ Belum mulai (kontrak API sudah ada di `docs/integrasi/`) |
@@ -29,6 +29,7 @@
 | 2026-12-06 | **Data uji DrMetz di Neon** (atas permintaan Dokter): klinik `drmetz`, 3 cabang (Bhayangkara, Cibadak, DrMetz & Go), 3 program, 2 akun uji password `coba.bhayangkara@drmetz.test` dan `coba.cibadak@drmetz.test` (peran clinic_admin; akun staf berlaku untuk seluruh klinik, bukan per cabang). Login password lulus di API Cloudflare. Preview Vercel branch ini (web & console) sementara diarahkan ke API Cloudflare lewat env khusus branch; production Vercel tidak diubah. Akun uji dihapus sebelum go-live. |
 | 2026-12-06 | **Domain aevia.biz.id** ditambahkan Dokter ke Cloudflare (status pending: nameserver di registrar masih rayxopanel, harus diganti ke `ara`/`corey.ns.cloudflare.com`). `api.aevia.biz.id` sudah dipasang sebagai custom domain Worker `aevia-api` (aktif otomatis begitu zona aktif). Rencana: `console.aevia.biz.id` (console), `aevia.biz.id` (web pasien) di Fase 4. |
 | 2026-12-06 | **Tampilan baru sesuai Brand Guideline + Form Cepat admin** (permintaan Dokter: desain cyan terlalu datar). Ada 3 perubahan:<br>• Warna navy/copper/ivory, DM Serif Display + Manrope, monogram AV, dan baris "Program by AEVIA" di console dan web pasien.<br>• Console Pendaftaran cabang punya form singkat admin (cabang, nama, WhatsApp, keluhan), tautan langsung per cabang (salin/buka/bagikan WA), dan unggah hasil analisa kulit (JPG/PNG/WebP/PDF ≤ 10 MB) ke pendaftaran.<br>• Migrasi `0020_quick_registration_files` dijalankan di Neon; Worker di-deploy ulang.<br>Uji produksi: daftar lewat admin, unggah ke R2, dan buka berkas lulus. Semua tes lulus (14 tugas typecheck+tes). |
+| 2026-12-06 | **Domain aevia.biz.id aktif** (nameserver sudah ke Cloudflare). `https://api.aevia.biz.id/health` → 200; API kini bisa diakses lewat domain sendiri (workers.dev tetap cadangan). Sisa Fase 4: `console.aevia.biz.id` dan `aevia.biz.id` untuk web. |
 
 ## Problem Statement
 
