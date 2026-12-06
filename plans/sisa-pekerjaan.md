@@ -105,5 +105,5 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 Pembayaran/checkout · video call bawaan · analisis foto otomatis AI · modul Body Type · aplikasi native · penautan akun lintas klinik · Konektor.id · DrMetz Ecosystem
 - [ ] Dokter mencoba Ruang konsul (`/konsul`) di tablet ruang praktik setelah console tayang di Cloudflare; catat yang perlu diubah
 - [ ] QR dari alat skin analyzer: kode baca QR + tarik foto sudah ada (uji lokal lulus). Uji dengan QR alat asli; bila halaman alatnya dimuat lewat JavaScript, penarik foto perlu disesuaikan. Tautan dari QR juga belum disimpan di data pasien
-- [ ] Produksi: jalankan migrasi 0023 di Neon + deploy API (tautan laporan, batas 30 foto). Menunggu izin Dokter
+- [x] Produksi: migrasi 0023 di Neon + deploy API (tautan laporan, batas 30 foto), 2026-12-06
 - [ ] Penarik foto MoreMe AI+ (`share.metis.imoreme.com`): belum dicocokkan dengan halaman laporan asli (akses dari sesi kerja ditolak karena berisi data pasien). Uji dari console dengan QR asli

@@ -9,6 +9,7 @@ import { ActionForm, Submit } from "@/components/Ui";
 import { addQuickLink, saveAnalysis, saveQuickLinks, setConsultDone } from "@/app/(app)/pengaturan/actions";
 import { AnalysisViewer } from "@/components/analisa/AnalysisViewer";
 import { AnalysisUploader } from "@/components/analisa/AnalysisUploader";
+import { readQrLink } from "@/components/analisa/qr";
 
 const SEV_COLOR: Record<Annotation["severity"], string> = { low: "#047857", medium: "#B45309", high: "#BE123C" };
 const TZ = "Asia/Jakarta";
@@ -82,6 +83,24 @@ export function ConsultRoom({ r, visits, templates, time, doctor }: { r: StaffQu
       const res = await addQuickLink({ id: r.id, label: link.label, url: link.url });
       if (res.error) return setLinkErr(res.problems?.[0] ?? res.error);
       setLink({ label: "", url: "" });
+      router.refresh();
+    });
+  };
+  /** Gambar QR dari alat → baca tautannya → simpan sebagai tautan pasien. */
+  const linkFromQr = (file: File | undefined) => {
+    if (!file) return;
+    setLinkErr("");
+    startLink(async () => {
+      const url = await readQrLink(file).catch(() => null);
+      if (!url) return setLinkErr("QR tidak terbaca di gambar itu. Pastikan kotak QR terlihat utuh dan tidak buram, lalu coba lagi.");
+      let label = "";
+      try {
+        const u = new URL(url);
+        const cgid = u.searchParams.get("cgid");
+        label = /imoreme\.com$/i.test(u.hostname) ? `MoreMe AI+${cgid ? ` · CGID ${cgid}` : ""}` : "";
+      } catch {}
+      const res = await addQuickLink({ id: r.id, label, url });
+      if (res.error) return setLinkErr(res.problems?.[0] ?? res.error);
       router.refresh();
     });
   };
@@ -174,6 +193,11 @@ export function ConsultRoom({ r, visits, templates, time, doctor }: { r: StaffQu
             )}
             {r.links.length < MAX_QUICK_LINKS && (
               <form onSubmit={submitLink} className="space-y-2 border-t border-sand pt-3">
+                <input id="lk-qr" type="file" accept="image/*" className="sr-only" disabled={busy} onChange={(e) => { linkFromQr(e.target.files?.[0]); e.target.value = ""; }} />
+                <label htmlFor="lk-qr" className={`inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] bg-navy text-[12px] font-bold text-white hover:bg-deep ${busy ? "pointer-events-none opacity-60" : ""}`}>
+                  {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <QrCode size={14} aria-hidden="true" />} Unggah gambar QR → jadi tautan
+                </label>
+                <p className="text-center text-[11px] text-slate">atau ketik tautannya sendiri</p>
                 <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
                   <label className="sr-only" htmlFor="lk-label">Nama tautan</label>
                   <input id="lk-label" value={link.label} maxLength={60} onChange={(e) => setLink((v) => ({ ...v, label: e.target.value }))} placeholder="Nama (opsional)" className="min-w-0 rounded-[10px] border border-sand bg-white px-3 py-2 text-[12px] text-navy" />
