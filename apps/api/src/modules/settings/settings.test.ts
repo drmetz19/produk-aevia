@@ -52,7 +52,7 @@ const call = (method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH", url: string, 
   a.inject({ method, url, payload, headers: token ? { authorization: `Bearer ${token}` } : {} });
 const upload = (url: string, token: string, body: Buffer, type = "image/png") =>
   app.inject({ method: "POST", url, payload: body, headers: { authorization: `Bearer ${token}`, "content-type": type } });
-const audits = async (entityId: string) => ((await db.db.execute(sql`SELECT action FROM audit_logs WHERE entity_id = ${entityId} ORDER BY at, id`)) as unknown as { rows: { action: string }[] }).rows.map((r) => r.action);
+const audits = async (entityId: string) => (await db.rows<{ action: string }>(sql`SELECT action FROM audit_logs WHERE entity_id = ${entityId} ORDER BY at, id`)).map((r) => r.action);
 
 describe("brand: kontras, font, mode", () => {
   it("menolak warna tak lolos AA dengan penjelasan + rasio; menerima yang lolos; font allowlist", async () => {
@@ -92,7 +92,9 @@ describe("brand: kontras, font, mode", () => {
     expect((await app.inject("/v1/clinics/drmetz/public")).json().brand_mode).toBe("cobrand");
     const id = (await call("GET", "/v1/admin/clinics", await staff("admin@aevia.test"))).json().clinics.find((c: { slug: string }) => c.slug === "drmetz").id;
     expect(await audits(id)).toEqual(expect.arrayContaining(["brand.update"]));
-    const rows = ((await db.db.execute(sql`SELECT before, after FROM audit_logs WHERE entity_id = ${id} AND action = 'brand.update'`)) as unknown as { rows: { before: { brand_mode: string }; after: { brand_mode: string } }[] }).rows.find((r) => r.after.brand_mode === "cobrand")!;
+    const rows = (await db.rows<{ before: string; after: string }>(sql`SELECT before, after FROM audit_logs WHERE entity_id = ${id} AND action = 'brand.update'`))
+      .map((r) => ({ before: JSON.parse(r.before) as { brand_mode: string }, after: JSON.parse(r.after) as { brand_mode: string } }))
+      .find((r) => r.after.brand_mode === "cobrand")!;
     expect(rows.before.brand_mode).toBe("whitelabel");
     expect(rows.after.brand_mode).toBe("cobrand");
   });

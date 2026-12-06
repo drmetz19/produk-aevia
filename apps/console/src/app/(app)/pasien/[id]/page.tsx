@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { EyeOff, Ticket } from "lucide-react";
-import { PROGRESS_EMPTY, SKIN_CONDITION_LABEL, areaLabel, intakeLines, patientDetailSchema, progressSchema, resultSchema, staffContactSchema } from "@aevia/core";
+import { PROGRESS_EMPTY, SKIN_CONDITION_LABEL, areaLabel, intakeLines, intakeLinks, patientDetailSchema, progressSchema, resultSchema, staffContactSchema } from "@aevia/core";
 import { ProgressCard } from "@aevia/ui/progress";
 import { z } from "zod";
 import { fmtDate, requireStaff, staffFetch } from "@/lib/api";
@@ -85,6 +85,21 @@ export default async function Pasien({ params, searchParams }: Props) {
                 </div>
               ))}
             </dl>
+            {intakeLinks(intake.intake).length > 0 && (
+              <div className="mt-3">
+                <p className="text-[13px] font-semibold text-navy">Link hasil pemeriksaan</p>
+                <ul className="mt-1 space-y-1">
+                  {intakeLinks(intake.intake).map((l) => (
+                    <li key={l.url}>
+                      <a href={l.url} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-base font-medium text-action underline underline-offset-4">
+                        {l.url.replace(/^https?:\/\//, "")}
+                      </a>
+                      {l.source === "qr" && <span className="text-[13px] text-slate"> (dari QR)</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {intake.notes && <p className="mt-3 text-base text-body">{intake.notes}</p>}
           </section>
         )}

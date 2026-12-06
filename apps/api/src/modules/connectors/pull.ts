@@ -71,12 +71,12 @@ export function dayToContext(d: ExportDay): Record<string, unknown> {
 /** Tanggal lokal Beauty Code (WIB) → titik tengah hari WIB, agar urutan "terbaru" stabil. */
 export const recordedAtFor = (date: string) => new Date(`${date}T12:00:00+07:00`);
 
-async function consentingPatients(tx: Tx) {
+async function consentingPatients(tx: Tx, clinicId: string) {
   return tx
     .select({ id: patients.id, email: patients.email })
     .from(patients)
-    .innerJoin(consents, and(eq(consents.patientId, patients.id), eq(consents.scope, "external_context")))
-    .where(and(isNotNull(consents.grantedAt), isNull(consents.revokedAt)));
+    .innerJoin(consents, and(eq(consents.clinicId, clinicId), eq(consents.patientId, patients.id), eq(consents.scope, "external_context")))
+    .where(and(eq(patients.clinicId, clinicId), isNotNull(consents.grantedAt), isNull(consents.revokedAt)));
 }
 
 function friendlyError(status: number): string {
@@ -90,12 +90,12 @@ function friendlyError(status: number): string {
 type PullCtx = { db: Db; clinicId: string; now: Date; encryptionKey: Uint8Array; fetchFn?: typeof fetch; actor?: { type: "staff" | "system"; id: string | null } };
 
 export async function pullBeautycode(c: PullCtx): Promise<LastPull> {
-  const row = await c.db.withTenant(c.clinicId, async (tx) => (await tx.select().from(clinicConnectors).where(eq(clinicConnectors.kind, "beautycode")))[0]);
+  const row = await c.db.withTenant(c.clinicId, async (tx) => (await tx.select().from(clinicConnectors).where(and(eq(clinicConnectors.clinicId, c.clinicId), eq(clinicConnectors.kind, "beautycode"))))[0]);
   const cfg = (row?.config ?? {}) as BcConfig;
   if (!row || !pullConfigured(cfg)) throw new AuthError(409, "connector_not_configured", "Sinkron Beauty Code belum diatur. Isi alamat, ID klinik, dan kunci API Beauty Code lalu simpan.");
   if (cfg.enabled === false) throw new AuthError(409, "connector_disabled", "Konektor Beauty Code sedang dinonaktifkan.");
 
-  const people = await c.db.withTenant(c.clinicId, consentingPatients);
+  const people = await c.db.withTenant(c.clinicId, (tx) => consentingPatients(tx, c.clinicId));
   let result: LastPull;
   if (people.length === 0) {
     result = { at: c.now.toISOString(), ok: true, message: "Belum ada pasien yang menyetujui berbagi data dari aplikasi lain.", patients: 0, days: 0 };
@@ -148,7 +148,7 @@ export async function pullBeautycode(c: PullCtx): Promise<LastPull> {
             const data = dayToContext(d);
             // external_context append-only: versi baru hanya bila isi hari itu berubah (idempoten bila sama)
             const eventId = `${patientId}:${d.date}:${createHash("sha256").update(JSON.stringify(data)).digest("hex").slice(0, 16)}`;
-            const [seen] = await tx.select({ id: inboundEvents.id }).from(inboundEvents).where(and(eq(inboundEvents.source, "beautycode.pull"), eq(inboundEvents.eventId, eventId)));
+            const [seen] = await tx.select({ id: inboundEvents.id }).from(inboundEvents).where(and(eq(inboundEvents.clinicId, c.clinicId), eq(inboundEvents.source, "beautycode.pull"), eq(inboundEvents.eventId, eventId)));
             if (seen) continue;
             const [ins] = await tx.insert(externalContext).values({ clinicId: c.clinicId, patientId, source: "beautycode", data, recordedAt: recordedAtFor(d.date), createdAt: c.now }).returning({ id: externalContext.id });
             await tx.insert(inboundEvents).values({ clinicId: c.clinicId, source: "beautycode.pull", eventId, result: { id: ins!.id }, createdAt: c.now });
@@ -172,7 +172,7 @@ export async function pullBeautycode(c: PullCtx): Promise<LastPull> {
     await tx
       .update(clinicConnectors)
       .set({ config: { ...cfg, last_pull: result }, ...(result.ok ? { lastSyncAt: c.now } : {}) })
-      .where(eq(clinicConnectors.id, row.id));
+      .where(and(eq(clinicConnectors.clinicId, c.clinicId), eq(clinicConnectors.id, row.id)));
     await writeAudit(tx, { clinicId: c.clinicId, actorType: c.actor?.type ?? "system", actorId: c.actor?.id ?? null, entity: "connector", entityId: row.id, action: "connector.beautycode.pull", before: null, after: { ok: result.ok, patients: result.patients, days: result.days }, at: c.now });
   });
   return result;
@@ -183,7 +183,7 @@ export async function pullBeautycodeDue(d: { db: Db; now: () => Date; encryption
   let pulled = 0;
   const all = await d.db.db.select({ id: clinics.id }).from(clinics);
   for (const { id } of all) {
-    const row = await d.db.withTenant(id, async (tx) => (await tx.select().from(clinicConnectors).where(eq(clinicConnectors.kind, "beautycode")))[0]);
+    const row = await d.db.withTenant(id, async (tx) => (await tx.select().from(clinicConnectors).where(and(eq(clinicConnectors.clinicId, id), eq(clinicConnectors.kind, "beautycode"))))[0]);
     const cfg = (row?.config ?? {}) as BcConfig;
     if (!row || cfg.enabled === false || !pullConfigured(cfg)) continue;
     const last = cfg.last_pull?.at ? new Date(cfg.last_pull.at).getTime() : 0;

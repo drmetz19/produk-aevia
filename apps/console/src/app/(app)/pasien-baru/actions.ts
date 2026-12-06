@@ -14,7 +14,7 @@ export interface IntakeState {
   /** Kontak yang sudah ada (nomor/email sama) — form menautkannya. */
   existingId?: string;
   /** Isian terakhir, supaya form tidak kosong lagi saat ada yang perlu dibetulkan. */
-  values?: Record<string, string | string[]>;
+  values?: { name?: string; phone?: string; complaint?: string; medical_record?: string; consent?: string; links?: { url: string; source: "manual" | "qr" }[] };
   attempt?: number;
 }
 export interface RowState {
@@ -44,42 +44,35 @@ async function call(method: string, path: string, body?: unknown) {
 }
 
 const one = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
-const many = (fd: FormData, k: string) => fd.getAll(k).map(String).filter(Boolean);
 
 export async function saveIntake(prev: IntakeState, fd: FormData): Promise<IntakeState> {
-  const values: Record<string, string | string[]> = {
+  const urls = fd.getAll("link_url").map(String);
+  const srcs = fd.getAll("link_source").map(String);
+  const links = urls
+    .map((url, i) => ({ url: url.trim(), source: (srcs[i] === "qr" ? "qr" : "manual") as "manual" | "qr" }))
+    .filter((l) => l.url);
+  const values: NonNullable<IntakeState["values"]> = {
     name: one(fd, "name"),
     phone: one(fd, "phone"),
-    email: one(fd, "email"),
-    source: one(fd, "source"),
-    concerns: many(fd, "concerns"),
-    duration: one(fd, "duration"),
-    severity: one(fd, "severity"),
-    treatments: many(fd, "treatments"),
-    goals: many(fd, "goals"),
-    program_id: one(fd, "program_id"),
-    notes: one(fd, "notes"),
+    complaint: one(fd, "complaint"),
+    medical_record: one(fd, "medical_record"),
     consent: fd.get("consent") ? "1" : "",
+    links,
   };
   const attempt = (prev.attempt ?? 0) + 1;
   const problems: string[] = [];
-  if (!values.source) problems.push("Pilih dari mana pasien datang.");
-  if (!(values.concerns as string[]).length) problems.push("Pilih setidaknya satu keluhan utama.");
+  if ((values.name ?? "").length < 2) problems.push("Isi nama lengkap pasien.");
+  if (!values.phone) problems.push("Isi nomor telepon pasien.");
   if (!values.consent) problems.push("Centang persetujuan pasien sebelum menyimpan.");
   if (problems.length) return { error: "Ada isian yang belum lengkap.", problems, values, attempt };
 
   const r = await call("POST", "/v1/staff/contacts", {
+    form: "simple",
     name: values.name,
     phone: values.phone,
-    email: values.email || undefined,
-    source: values.source,
-    concerns: values.concerns,
-    duration: values.duration || null,
-    severity: values.severity ? Number(values.severity) : null,
-    treatments: values.treatments,
-    goals: values.goals,
-    program_id: values.program_id || null,
-    notes: values.notes || undefined,
+    complaint: values.complaint || null,
+    medical_record: values.medical_record || null,
+    links,
     consent: true,
   });
   if (!r.ok) return { error: r.error, problems: r.problems, existingId: r.existingId, values, attempt };

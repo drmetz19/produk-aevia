@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { MessageCircle, Plus } from "lucide-react";
-import { publicClinicSchema, intakeLines, staffContactListSchema, waInviteUrl, type StaffContact } from "@aevia/core";
+import { ExternalLink, MessageCircle, Plus } from "lucide-react";
+import { publicClinicSchema, intakeLines, intakeLinks, staffContactListSchema, waInviteUrl, type StaffContact } from "@aevia/core";
 import { API_URL, fmtDate, requireStaff, staffFetch } from "@/lib/api";
 import { PageHead } from "@/components/Ui";
 import { RowActions } from "./RowActions";
@@ -16,8 +16,26 @@ const DEFAULT_STAGE_CLS = "border-current/25 bg-[var(--status-success-bg)] text-
 /** Alamat web pasien untuk link undangan. Isi PATIENT_WEB_URL di Vercel (mis. https://aevia-web-theta.vercel.app). */
 const PATIENT_WEB_URL = (process.env.PATIENT_WEB_URL ?? "http://localhost:3000").replace(/\/$/, "");
 
+/** Link hasil pemeriksaan (dari isian admin atau QR) — dibuka di tab baru. */
+function LinkList({ links }: { links: { url: string; source: string }[] }) {
+  return (
+    <ul className="mt-2 space-y-1 text-[13px]">
+      {links.map((l) => (
+        <li key={l.url}>
+          <a href={l.url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex max-w-full items-center gap-1 break-all font-medium text-action underline underline-offset-4">
+            <ExternalLink aria-hidden="true" size={14} strokeWidth={1.75} className="shrink-0" />
+            {l.url.replace(/^https?:\/\//, "")}
+            {l.source === "qr" && <span className="no-underline text-slate"> (QR)</span>}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Card({ c, link, clinicName, fresh }: { c: StaffContact; link: string | null; clinicName: string; fresh: boolean }) {
   const lines = c.intake ? intakeLines(c.intake) : [];
+  const links = c.intake ? intakeLinks(c.intake) : [];
   return (
     <li id={`k-${c.id}`} className={`rounded-lg border bg-white p-4 ${fresh ? "border-action" : "border-line"}`}>
       <div className="flex items-start justify-between gap-3">
@@ -39,6 +57,7 @@ function Card({ c, link, clinicName, fresh }: { c: StaffContact; link: string | 
           ))}
         </dl>
       )}
+      {links.length > 0 && <LinkList links={links} />}
       {c.notes && <p className="mt-2 text-[13px] text-body">{c.notes}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {c.phone && link && (

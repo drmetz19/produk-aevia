@@ -1,48 +1,40 @@
-# Deploy: Cloudflare + Neon (pengganti Supabase + Vercel)
+# Deploy: Cloudflare Workers + D1 + R2 (pengganti Supabase + Vercel)
 
-Arsitektur: 3 Worker Cloudflare dari satu repo + 1 database Postgres di Neon + 1 bucket R2.
+Semua di satu akun Cloudflare: 3 Worker dari satu repo, 1 database D1, 1 bucket R2. Tidak ada layanan database lain.
 
 | Bagian | Di mana | Isi |
 | --- | --- | --- |
 | `aevia-api` | Worker (`apps/api`, `wrangler.jsonc`) | REST API Fastify + OpenAPI JSON + Cron Trigger dispatcher tiap menit |
 | `aevia-web` | Worker via OpenNext (`apps/web`) | Web pasien per klinik (`/c/:slug`) |
 | `aevia-console` | Worker via OpenNext (`apps/console`) | Konsol staf, admin klinik, admin platform |
-| Database | Neon Postgres, lewat Hyperdrive | Skema & migrasi sama persis (RLS per klinik tetap) |
+| Database | Cloudflare D1 `aevia` (binding `DB`) | Skema SQLite + migrasi di `packages/db/migrations-d1` |
 | Berkas | R2 bucket privat `aevia-files` | Foto klinis & aset merek; hanya lewat URL bertanda tangan API |
 
-Kenapa Postgres (bukan D1): isolasi antarklinik memakai Row-Level Security Postgres (`SET LOCAL ROLE aevia_app` + `app.clinic_id`). D1 tidak punya RLS.
+## Catatan teknis
 
-## Catatan teknis Worker API
+- **Isolasi antarklinik** (dulu RLS Postgres): setiap kueri di `withTenant(clinicId, …)` diperiksa penjaga di `packages/db/src/tenant.ts`. Kueri ke tabel milik klinik yang tidak menyaring `clinic_id` klinik aktif ditolak (error, bukan data bocor). Test di `packages/db/src/tenant.test.ts`.
+- **Tanpa transaksi interaktif** (D1 menolak `BEGIN`): penulisan yang harus atomik memakai `batch` atau satu `UPDATE … WHERE … RETURNING` bersyarat (mis. klaim kuota voucher, tanda tangan rencana).
+- **Kekekalan** resep, rencana bertanda tangan, dan audit log dijaga trigger SQLite (`RAISE(ABORT)`) di migrasi.
+- **Sinkron CRM** (dulu trigger plpgsql): `emitEvent` dan `onPatientCreated` di `packages/db/src/crm-sync.ts`.
+- Fastify berjalan sebagai server `node:http` di dalam Worker (`httpServerHandler` dari `cloudflare:node`), lihat `apps/api/src/worker/index.ts`. Db dibuat per permintaan dari binding D1 dan diteruskan lewat AsyncLocalStorage.
+- Workers melarang membuat kode dari string. Router Fastify (`find-my-way`) di-patch tanpa `new Function` (`patches/find-my-way@9.9.0.patch`, dipasang otomatis oleh pnpm).
+- Dev & test di Node memakai Miniflare (D1 yang sama dengan produksi). Di bundel Worker, `miniflare` diganti stub (`alias` di `wrangler.jsonc`). Swagger UI (`/docs`) dimatikan di Worker; `/v1/openapi.json` tetap ada.
 
-- Fastify berjalan sebagai server `node:http` di dalam Worker (`httpServerHandler` dari `cloudflare:node`), lihat `apps/api/src/worker/index.ts`.
-- Workers melarang membuat kode dari string. Router Fastify (`find-my-way`) di-patch tanpa `new Function` (`patches/find-my-way@9.9.0.patch`, dipasang otomatis oleh pnpm). Perilaku sama; semua test lulus.
-- Koneksi database dibuka per permintaan (Hyperdrive yang menampung koneksinya), diteruskan lewat AsyncLocalStorage.
-- PGlite diganti stub di bundel Worker (`alias` di `wrangler.jsonc`). Swagger UI (`/docs`) dimatikan; `/v1/openapi.json` tetap ada.
-- Migrasi TIDAK dijalankan oleh Worker. Jalankan `pnpm db:migrate` dari mesin Anda/CI.
-
-## 1. Neon
-
-1. Buat project, region **AWS Asia Pacific (Singapore)**. Catat connection string role pemilik (mis. `neondb_owner`), **direct** (bukan `-pooler`), dengan `?sslmode=require`.
-2. Migrasi:
-   ```bash
-   DATABASE_URL='postgres://neondb_owner:…@ep-xxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require' pnpm db:migrate
-   ```
-   Migrasi 0001 membuat role `aevia_app` (NOLOGIN, tanpa BYPASSRLS). Pemilik Neon boleh `CREATE ROLE`.
-3. Jangan seed di produksi. Admin platform pertama:
-   ```sql
-   INSERT INTO platform_admins (email, name) VALUES ('anda@domain.id', 'Nama Anda');
-   ```
-
-## 2. Cloudflare
+## 1. Buat resource (sekali)
 
 ```bash
 cd apps/api
 npx wrangler login
+npx wrangler d1 create aevia --location apac     # salin database_id ke wrangler.jsonc (GANTI_DENGAN_ID_D1)
 npx wrangler r2 bucket create aevia-files
-npx wrangler hyperdrive create aevia-db --connection-string='postgres://neondb_owner:…@ep-xxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require'
+npx wrangler d1 migrations apply aevia --remote   # buat semua tabel
 ```
 
-Salin `id` Hyperdrive ke `apps/api/wrangler.jsonc` (`GANTI_DENGAN_ID_HYPERDRIVE`).
+Jangan seed di produksi. Admin platform pertama:
+
+```bash
+npx wrangler d1 execute aevia --remote --command "INSERT INTO platform_admins (id, email, name, created_at) VALUES (lower(hex(randomblob(16))), 'anda@domain.id', 'Nama Anda', unixepoch()*1000)"
+```
 
 ### Secret API (`apps/api`)
 
@@ -58,7 +50,7 @@ npx wrangler secret put ANTHROPIC_API_KEY   # opsional
 
 `NODE_ENV=production` dan `STORAGE_DRIVER=r2` sudah ada di `vars`.
 
-### Deploy
+## 2. Deploy
 
 ```bash
 pnpm install --frozen-lockfile
@@ -66,6 +58,8 @@ pnpm --filter @aevia/api deploy:cf
 pnpm --filter @aevia/web build:cf && pnpm --filter @aevia/web deploy:cf
 pnpm --filter @aevia/console build:cf && pnpm --filter @aevia/console deploy:cf
 ```
+
+Migrasi baru di kemudian hari: tambah berkas `packages/db/migrations-d1/NNNN_nama.sql`, lalu `npx wrangler d1 migrations apply aevia --remote` sebelum deploy API.
 
 Isi `vars` di `apps/web/wrangler.jsonc` dan `apps/console/wrangler.jsonc` (ganti `GANTI` dengan subdomain workers.dev akun, atau domain sendiri):
 
@@ -79,14 +73,15 @@ Isi `vars` di `apps/web/wrangler.jsonc` dan `apps/console/wrangler.jsonc` (ganti
 ## 3. Uji lokal (tanpa akun Cloudflare)
 
 ```bash
-# Postgres lokal yang sudah dimigrasi
-export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://owner:pw@127.0.0.1:5432/aevia
-printf 'NODE_ENV=development\nJWT_SECRET=dev-secret-dev-secret-dev-secret-1234\nCRON_SECRET=dev\n' > apps/api/.dev.vars
-cd apps/api && npx wrangler dev --test-scheduled   # API di :8787, R2 lokal otomatis
+pnpm dev                                    # API Node + D1 lokal (Miniflare, .data/d1) berisi klinik demo
+# atau persis seperti produksi:
+cd apps/api
+npx wrangler d1 migrations apply aevia --local
+npx wrangler dev --var NODE_ENV:development # API di :8787, D1 & R2 lokal; kode OTP tercetak di log
 ```
 
-Web/console: `pnpm build:cf` lalu `npx wrangler dev` dengan `.dev.vars` berisi `API_URL=http://127.0.0.1:8787`.
+Web/console: `pnpm build:cf` lalu `npx wrangler dev --var API_URL:http://localhost:8787 --var API_PUBLIC_URL:http://localhost:8787`.
 
 ## 4. Setelah jalan
 
-Project Supabase `Aevia konsult` dan project Vercel `aevia-web`, `aevia-api`, `aevia-console` baru dihapus setelah versi Cloudflare dipakai dan dr. Metz setuju.
+Project Supabase `Aevia konsult` dan project Vercel `aevia-web`, `aevia-api`, `aevia-console` tetap dibiarkan (paket gratis). Hapus hanya bila dr. Metz memintanya.

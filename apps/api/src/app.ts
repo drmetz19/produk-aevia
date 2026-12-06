@@ -101,7 +101,10 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
       return reply.code(err.status).send({ error: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) });
     }
     if (hasZodFastifySchemaValidationErrors(err) || err.validation || err.statusCode === 400) {
-      return reply.code(400).send({ error: "bad_request", message: "Ada bagian yang belum terisi atau belum sesuai. Mohon periksa kembali." });
+      // Pesan per isian (dari skema zod, sudah dalam Bahasa Indonesia) supaya form bisa menunjukkan apa yang perlu dibetulkan.
+      const v = Array.isArray(err.validation) ? (err.validation as { message?: string }[]) : [];
+      const problems = [...new Set(v.map((x) => x.message).filter((m): m is string => !!m && !/^(Invalid|Expected|Too)/.test(m)))].slice(0, 5);
+      return reply.code(400).send({ error: "bad_request", message: "Ada bagian yang belum terisi atau belum sesuai. Mohon periksa kembali.", ...(problems.length ? { details: { problems } } : {}) });
     }
     return reply.code(err.statusCode ?? 500).send({
       error: "server_error",
