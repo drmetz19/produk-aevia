@@ -7,6 +7,9 @@
   "compatibility_flags": ["nodejs_compat"],
   "alias": { "@electric-sql/pglite": "./src/worker-stubs/pglite.ts" },
   "observability": { "enabled": true },
+  // Domain sendiri (zona aevia.biz.id di akun Cloudflare yang sama). workers.dev tetap aktif sebagai cadangan.
+  "routes": [{ "pattern": "api.aevia.biz.id", "custom_domain": true }],
+  "workers_dev": true,
   // Neon lewat Hyperdrive. `id` diisi setelah konfigurasi Hyperdrive dibuat (langkah sambung Neon, dibantu Dokter):
   //   npx wrangler hyperdrive create aevia-neon --connection-string="<koneksi langsung Neon>"
   // localConnectionString dipakai `wrangler dev` (Postgres lokal).
