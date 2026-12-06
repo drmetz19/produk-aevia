@@ -71,6 +71,8 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [x] Tampilan baru sesuai Brand Guideline AEVIA (navy/copper, DM Serif Display + Manrope, monogram AV, "Program by AEVIA") — console & web pasien
 - [x] Console: form singkat admin (cabang, nama, WhatsApp, keluhan) + tautan langsung per cabang (salin/buka/bagikan)
 - [x] Hasil analisa kulit (gambar/PDF ≤ 10 MB) dikirim langsung ke pendaftaran; migrasi 0020 sudah di Neon, uji R2 produksi lulus
+- [ ] Hasil analisa tahap 1: kompres otomatis di browser, seri maks 10 foto/sesi, zoom/geser, anotasi, keterangan per foto, catatan + template rekomendasi per klinik (tanpa Google Drive — keputusan 14)
+- [ ] Hasil analisa tahap 2: before–after (slider & berdampingan) antar tanggal
 - [ ] Hapus pendaftaran uji "Uji Sistem AEVIA" (Cibadak) bersama akun uji sebelum go-live
 - [ ] Nomor WhatsApp, alamat lengkap, jam buka tiap cabang — tombol "Chat cabang" muncul setelah WA diisi
 - [x] Migrasi 0019 & 0020 sudah di Neon produksi
