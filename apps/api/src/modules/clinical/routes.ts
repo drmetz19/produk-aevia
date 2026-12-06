@@ -1,4 +1,4 @@
-import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import type { RoutePlugin } from "../../http/kernel";
 import { z } from "zod";
 import {
   MAX_PHOTO_BYTES,
@@ -21,7 +21,7 @@ import { auditFor, consultationDetail, photoUrl, readPhotoForServing, saveAnnota
 
 const idParam = z.object({ id: z.uuid() });
 
-export const clinicalRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: StorageProvider }> = async (app, { ctx, storage }) => {
+export const clinicalRoutes: RoutePlugin<{ ctx: AuthCtx; storage: StorageProvider }> = async (app, { ctx, storage }) => {
   // Data klinis hanya untuk profesional. Audit juga dapat dibaca admin klinik.
   const pro = requireRole(ctx.secret, ctx.now, "professional");
   const proOrAdmin = requireRole(ctx.secret, ctx.now, "professional", "clinic_admin");

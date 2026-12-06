@@ -20,7 +20,7 @@ Untuk inbound, buat **kunci API dengan cakupan `integrations:write`** (Pengatura
 
 ## Outbound: `POST {base_url}/aevia/bookings`
 
-Dikirim oleh dispatcher AEVIA (`pnpm --filter @aevia/api dispatch` atau Vercel Cron `/v1/internal/dispatch`) untuk `consultation.accepted` (selalu) dan `consultation.requested` (opsional).
+Dikirim oleh dispatcher AEVIA (`pnpm --filter @aevia/api dispatch` atau Cron Triggers Cloudflare `/v1/internal/dispatch`) untuk `consultation.accepted` (selalu) dan `consultation.requested` (opsional).
 
 Header:
 

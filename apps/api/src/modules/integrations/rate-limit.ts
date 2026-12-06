@@ -1,7 +1,7 @@
 /**
  * Token bucket per kredensial, di memori proses ini.
- * CATATAN PRODUKSI: di Vercel (serverless) setiap instance punya memori sendiri, jadi batas ini hanya pagar kasar.
- * Untuk batas yang akurat lintas instance, ganti dengan penyimpanan bersama (mis. Redis/Upstash) di balik antarmuka yang sama.
+ * CATATAN PRODUKSI: di Cloudflare Workers setiap isolate punya memori sendiri, jadi batas ini hanya pagar kasar.
+ * Untuk batas yang akurat lintas instance, ganti dengan penyimpanan bersama (mis. Durable Object atau KV) di balik antarmuka yang sama.
  */
 export interface RateLimitConfig {
   capacity: number;

@@ -16,14 +16,14 @@ Fondasi D1 (`packages/d1`) sempat dibangun dan sudah dihapus dari kode; bila per
 
 ## Kondisi sekarang
 
-- AEVIA: Supabase Postgres (Seoul), foto di Supabase Storage, API/web/console di Vercel.
+- AEVIA: kode API sudah untuk Neon + Cloudflare. Supabase dan Vercel tidak dipakai lagi (keputusan Dokter); sistem lama diarsipkan saat go-live.
 - Aplikasi lain: Neon (Singapura) + Cloudflare Workers.
 
 ## Langkah
 
-1. **Database AEVIA di Neon** (project `aevia`, region `aws-ap-southeast-1`). Migrasi 0001–0019 apa adanya. Role `aevia_app` (NOLOGIN, NOSUPERUSER, NOBYPASSRLS) dibuat migrasi 0001; role pemilik Neon (`neondb_owner`) boleh `CREATE ROLE`. Runtime memakai koneksi pooled (`-pooler`), migrasi memakai koneksi langsung. Lalu `DATABASE_URL` API di Vercel diarahkan ke Neon.
-2. **API ke Workers (Hono) + Hyperdrive.** Driver `pg` lewat Hyperdrive; `withTenant` (transaksi + `SET LOCAL ROLE`) tetap jalan.
-3. **R2 + Cron Triggers** menggantikan Supabase Storage dan Vercel Cron.
+1. **Database AEVIA di Neon** (project `aevia`, region `aws-ap-southeast-1`). ✅ Migrasi 0001–0019 apa adanya. Role `aevia_app` (NOLOGIN, NOSUPERUSER, NOBYPASSRLS) dibuat migrasi 0001; role pemilik Neon (`neondb_owner`) boleh `CREATE ROLE`. Migrasi memakai koneksi langsung.
+2. **API ke Workers + Hyperdrive.** ✅ Kode siap. Fastify diganti lapisan HTTP sendiri (Fastify tidak jalan di Workers); driver `pg` lewat Hyperdrive; `withTenant` (transaksi + `SET LOCAL ROLE`) tetap jalan. Sisa: buat Hyperdrive ke Neon (dibantu Dokter) dan deploy, lihat [`docs/deploy.md`](deploy.md).
+3. **R2 + Cron Triggers** menggantikan Supabase Storage dan Vercel Cron. ✅ Kode siap.
 4. **Web & console ke Workers** (OpenNext).
 5. **Konektor ekosistem** sesuai `docs/integrasi/`.
 6. **Go-live:** pindah konfigurasi (belum ada pasien sungguhan), uji simulasi penuh, arahkan domain, arsipkan Supabase dan Vercel.

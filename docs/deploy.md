@@ -1,106 +1,110 @@
-# Deploy: Supabase + Vercel
+# Deploy: Neon + Cloudflare
 
-Panduan langkah demi langkah. Web dan console sudah ter-deploy di Vercel. Project API dibangun dengan `pnpm --filter @aevia/api build:vercel` (esbuild → Build Output API v3 di `apps/api/.vercel/output`), karena runtime Vercel tidak bisa memuat paket workspace `@aevia/*` yang berupa TypeScript mentah. PGlite diganti stub di bundel produksi.
+**Keputusan 2026-12-06:** Supabase dan Vercel tidak dipakai lagi. Database di **Neon** (Postgres, Singapura), aplikasi di **Cloudflare** (Workers + Hyperdrive, R2, Cron Triggers). Status terbaru dan rencana per fase ada di [`plans/prd-ekosistem-neon.md`](../plans/prd-ekosistem-neon.md).
 
-Arsitektur: 4 project Vercel dari satu repo (root directory berbeda) + 1 project Supabase.
-
-| Project Vercel | Root Directory | Isi |
+| Bagian | Tempat | Status |
 | --- | --- | --- |
-| `aevia-api` | `apps/api` | REST API + OpenAPI (`/docs`) + Cron dispatcher |
-| `aevia-web` | `apps/web` | Web pasien per klinik (`/c/:slug`), domain klinik |
-| `aevia-console` | `apps/console` | Konsol staf klinik dan admin platform |
-| `aevia-mcp` | `apps/mcp` | Server MCP Streamable HTTP (`/mcp`), opsional |
+| Database | Neon project `aevia` (`aws-ap-southeast-1`) | Siap: 19 migrasi, RLS teruji |
+| API (`apps/api`) | Cloudflare Worker `aevia-api` (`wrangler.jsonc`) | Siap dideploy; tinggal disambungkan ke Neon (Hyperdrive) |
+| Foto klinis & aset merek | R2 bucket privat `aevia-photos` | Driver siap |
+| Dispatcher webhook | Cron Triggers tiap menit | Siap |
+| Web pasien (`apps/web`), console (`apps/console`), MCP (`apps/mcp`) | Cloudflare Workers (OpenNext) | Fase 4: belum dipindah (`vercel.json` lama masih ada di folder masing-masing) |
 
-## 1. Supabase
+## 1. Database Neon
 
-1. Buat project. Catat **Database password**.
-2. Ambil connection string (Project Settings → Database):
-   - **Migrasi dan seed**: koneksi langsung (`:5432`) atau Session pooler.
-   - **Runtime API (Vercel)**: Transaction pooler (`:6543`). Aman untuk AEVIA karena `SET LOCAL ROLE` dan `set_config(…, true)` hanya berlaku di dalam transaksi.
-   - Tambahkan `?sslmode=require` pada URL (terenkripsi, tanpa verifikasi rantai sertifikat seperti libpq). Untuk verifikasi penuh, isi `DATABASE_SSL_CA` dengan sertifikat CA Supabase (PEM).
-3. **Role aplikasi `aevia_app`.** Migrasi 0001 membuatnya otomatis (`CREATE ROLE aevia_app NOLOGIN NOSUPERUSER NOBYPASSRLS` lalu `GRANT aevia_app TO CURRENT_USER`). Syarat: role yang dipakai di `DATABASE_URL` (di Supabase biasanya `postgres`) boleh `CREATE ROLE`. Bila ditolak, buat manual sekali dari SQL Editor lalu jalankan ulang migrasi:
-   ```sql
-   CREATE ROLE aevia_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
-   GRANT aevia_app TO postgres;
-   ```
-   `aevia_app` **harus bukan superuser dan tanpa BYPASSRLS**; itulah yang membuat isolasi antarklinik (RLS) berlaku. Jangan pernah mengisi `DATABASE_URL` dengan role superuser untuk runtime.
-4. Migrasi (dari mesin Anda atau CI):
+1. Project `aevia` sudah dibuat (Singapura, Postgres 17). Ambil dua connection string dari Neon (Dashboard → Connect), **jangan di-commit**:
+   - **Langsung** (tanpa `-pooler`): untuk migrasi dan untuk Hyperdrive.
+   - Pooled (`-pooler`): untuk server Node biasa bila dipakai.
+2. **Role aplikasi `aevia_app`** dibuat migrasi 0001 (`NOLOGIN NOSUPERUSER NOBYPASSRLS`). Role pemilik Neon (`neondb_owner`) boleh `CREATE ROLE`, jadi tidak perlu langkah manual. `aevia_app` **harus bukan superuser dan tanpa BYPASSRLS**: itulah yang membuat isolasi antarklinik (RLS) berlaku.
+3. Migrasi (idempoten, tercatat di `_migrations`; jangan jalankan dua migrasi bersamaan):
    ```bash
-   DATABASE_URL='postgres://postgres:…@db.xxxx.supabase.co:5432/postgres?sslmode=require' pnpm db:migrate
+   DATABASE_URL='<koneksi langsung Neon>' pnpm db:migrate
    ```
-   Idempoten dan tercatat di tabel `_migrations`. Jangan menjalankan dua migrasi bersamaan. Migrasi 0013 otomatis mencabut hak role `anon`/`authenticated` (PostgREST) dari semua tabel; API AEVIA tidak memakai PostgREST.
-5. Data demo hanya untuk staging: `DATABASE_URL=… pnpm db:seed`. **Jangan seed di produksi.** Buat klinik pertama lewat admin platform; admin platform pertama dimasukkan manual:
+4. Data demo hanya untuk staging: `DATABASE_URL=… pnpm db:seed`. **Jangan seed di produksi.** Admin platform pertama dimasukkan manual:
    ```sql
    INSERT INTO platform_admins (email, name) VALUES ('anda@perusahaan.id', 'Nama Anda');
    ```
-6. **Storage**: buat bucket **privat** `skin-photos` (jangan public). API memakai service role key dan membuat URL bertanda tangan; foto klinis tidak pernah dilayani publik.
 
-## 2. Vercel
+## 2. API di Cloudflare Workers
 
-Untuk tiap project: Import repo, set **Root Directory** sesuai tabel, dan biarkan `vercel.json` di folder itu menentukan install/build. Aktifkan "Include source files outside of the Root Directory" (workspace `packages/*` dipakai bersama).
+Kode: `apps/api/src/worker.ts` (entry), `apps/api/wrangler.jsonc` (konfigurasi). Semua perintah dari folder `apps/api`.
 
-### Region fungsi
+1. **Hyperdrive ke Neon** (sekali; pakai koneksi langsung Neon):
+   ```bash
+   npx wrangler hyperdrive create aevia-neon --connection-string='<koneksi langsung Neon>'
+   ```
+   Salin `id` yang keluar ke `hyperdrive[0].id` di `wrangler.jsonc` (menggantikan `000…`).
+2. **Bucket R2 privat:**
+   ```bash
+   npx wrangler r2 bucket create aevia-photos
+   ```
+3. **Secret** (tiap perintah meminta nilainya; tidak tersimpan di repo):
+   ```bash
+   npx wrangler secret put JWT_SECRET
+   ```
+   Ulangi untuk `ENCRYPTION_KEY`, `CRON_SECRET`, `MAILKETING_API_TOKEN` (atau `RESEND_API_KEY`), `OTP_FROM_EMAIL`, dan bila dipakai `ANTHROPIC_API_KEY`. Variabel biasa (`CONSOLE_URL`, `ANTHROPIC_MODEL`, `NODE_ENV=production`) boleh di `vars` pada `wrangler.jsonc`.
+4. **Deploy:**
+   ```bash
+   pnpm --filter @aevia/api deploy:worker
+   ```
+5. Cek `GET /health`, `GET /v1/openapi.json`, lalu uji alur (lihat bagian 4).
 
-`vercel.json` ketiga project (dan `.vc-config.json` bundel API) memakai `"regions": ["icn1"]` (Seoul), satu region dengan database Supabase (`ap-northeast-2`). Satu request API melakukan beberapa query dalam transaksi; bila fungsi jalan di region lain (sebelumnya `sin1`, Singapura: ±70 ms per query), jeda itu terkumpul per query sehingga aksi sederhana bisa butuh beberapa detik. Bila database dipindah, ubah region ini ikut.
+### Cara kerja di Workers
 
-### Matriks environment
+- **Lapisan HTTP sendiri** (`apps/api/src/http/kernel.ts`), bukan Fastify. Fastify membuat kode saat runtime (`new Function`) yang dilarang di Workers. Lapisan ini meniru perilaku yang dipakai AEVIA (validasi zod, preHandler, CORS, parser body per modul, OpenAPI 3.1, `inject` untuk tes) dan berjalan sama di Node (`server.ts`) maupun Workers.
+- **Koneksi database per request.** Workers melarang objek koneksi dipakai lintas request, jadi `worker.ts` membuka koneksi Hyperdrive tiap request dan menutupnya setelah respons. `withTenant` (transaksi + `SET LOCAL ROLE aevia_app`) tetap jalan.
+- **Foto** disimpan di R2 dan tidak pernah publik: URL bertanda tangan menunjuk ke `/v1/files/:id` di API.
+- **Swagger UI `/docs`** hanya di server Node; di Workers yang tersedia `/v1/openapi.json`.
+- **Rate limit integrasi** ada di memori tiap isolate (pagar kasar), sama seperti sebelumnya di serverless.
 
-| Variabel | api | web | console | mcp | Keterangan |
+### Uji lokal dengan runtime Workers
+
+```bash
+cd apps/api
+npx wrangler dev
+```
+
+`wrangler dev` memakai `localConnectionString` Hyperdrive di `wrangler.jsonc` (Postgres lokal, database `aevia_dev`) dan R2 lokal. Isi `.dev.vars` (tidak di-commit) dengan `JWT_SECRET`, `CRON_SECRET`, `NODE_ENV=development`. Cron dapat dipicu manual: `curl "http://127.0.0.1:8787/cdn-cgi/local/scheduled"`.
+
+## 3. Environment
+
+| Variabel | api (Worker) | web | console | mcp | Keterangan |
 | --- | :-: | :-: | :-: | :-: | --- |
-| `DATABASE_URL` | ✔ | | | | Transaction pooler Supabase, `?sslmode=require` |
-| `JWT_SECRET` | ✔ | | | | Min. 32 karakter acak (`openssl rand -base64 48`). Produksi menolak nilai bawaan |
-| `ENCRYPTION_KEY` | ✔ | | | | 32 byte: `openssl rand -hex 32`. Mengenkripsi rahasia webhook/konektor. **Jangan hilang atau diganti** tanpa memutar semua rahasia |
-| `CRON_SECRET` | ✔ | | | | Vercel Cron mengirimnya sebagai `Authorization: Bearer`. `/v1/internal/dispatch` menjawab 503 bila kosong |
-| `ANTHROPIC_API_KEY` | ✔ | | | | Opsional. Tanpa ini mode LLM tidak dapat dinyalakan klinik; Sovia memakai skrip |
-| `ANTHROPIC_MODEL` | ✔ | | | | Opsional. Default `claude-sonnet-5-5` |
-| `STORAGE_DRIVER` | ✔ | | | | `supabase` di produksi (`local` hanya dev) |
-| `SUPABASE_URL` | ✔ | | | | `https://xxxx.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | ✔ | | | | Rahasia server; jangan di klien |
-| `SUPABASE_BUCKET` | ✔ | | | | Default `skin-photos` |
-| `MAILKETING_API_TOKEN` | ✔ | | | | Pengirim email OTP (diutamakan). Token dari menu Integrasi Mailketing. **Produksi wajib salah satu: Mailketing atau Resend** |
-| `RESEND_API_KEY` | | | | | Alternatif bila tidak memakai Mailketing |
-| `OTP_FROM_EMAIL` | ✔ | | | | Mis. `Klinik Anda <masuk@domain.id>`; email harus terdaftar di menu Add Domain Mailketing (atau terverifikasi di Resend) |
-| `CONSOLE_URL` | ✔ | | | | URL console untuk link atur password staf (mis. `https://aevia-console.vercel.app`). Default produksi: `https://aevia-console.vercel.app` |
-| `API_URL` | | ✔ | ✔ | | URL API dari server Next.js (mis. `https://api.domain.id`) |
+| `HYPERDRIVE` (binding) | ✔ | | | | Koneksi Neon lewat Hyperdrive (lihat 2.1) |
+| `PHOTOS` (binding R2) | ✔ | | | | Bucket privat `aevia-photos` |
+| `JWT_SECRET` | secret | | | | Min. 32 karakter acak (`openssl rand -base64 48`). Produksi menolak nilai bawaan |
+| `ENCRYPTION_KEY` | secret | | | | 32 byte: `openssl rand -hex 32`. Mengenkripsi rahasia webhook/konektor. **Jangan hilang atau diganti** tanpa memutar semua rahasia. Bila sebelumnya sudah dipakai di sistem lama, pakai nilai yang sama |
+| `CRON_SECRET` | secret | | | | Dipakai handler `scheduled` untuk memanggil `/v1/internal/dispatch` (503 bila kosong) |
+| `ANTHROPIC_API_KEY` | secret | | | | Opsional. Tanpa ini mode LLM tidak dapat dinyalakan klinik; Sovia memakai skrip |
+| `ANTHROPIC_MODEL` | var | | | | Opsional. Default `claude-sonnet-5-5` |
+| `MAILKETING_API_TOKEN` | secret | | | | Pengirim email OTP (diutamakan). **Produksi wajib salah satu: Mailketing atau Resend** |
+| `RESEND_API_KEY` | secret | | | | Alternatif bila tidak memakai Mailketing |
+| `OTP_FROM_EMAIL` | var | | | | Mis. `Klinik Anda <masuk@domain.id>` |
+| `CONSOLE_URL` | var | | | | URL console untuk link atur password staf |
+| `API_URL` | | ✔ | ✔ | | URL API dari server Next.js |
 | `API_PUBLIC_URL` | | | ✔ | | URL API yang dapat dijangkau browser (foto di konsol) |
-| `PLATFORM_HOSTS` | | ✔ | | | Host platform yang bukan domain klinik, mis. `app.domain.id` |
+| `PLATFORM_HOSTS` | | ✔ | | | Host platform yang bukan domain klinik |
 | `AEVIA_API_URL` | | | | ✔ | URL API untuk server MCP |
 
-Catatan:
-- `DATABASE_URL` dan rahasia lain jangan di-commit. `.env.example` hanya contoh.
-- Rahasia web/console tidak butuh `JWT_SECRET`: token sesi dipegang cookie httpOnly (`sid_<slug>` web, `ssid` konsol) dan diverifikasi API.
+Server Node (`pnpm --filter @aevia/api dev` atau `tsx src/server.ts`) tetap bisa dipakai dengan `DATABASE_URL` biasa; foto lalu disimpan di disk (`UPLOADS_DIR`).
 
-### Cron dispatcher
+## 4. Urutan go-live
 
-`apps/api/vercel.json` mendaftarkan `GET /v1/internal/dispatch` tiap menit. Vercel mengirim `Authorization: Bearer $CRON_SECRET` otomatis bila `CRON_SECRET` diatur. Cron tiap menit membutuhkan plan Pro; di Hobby hanya harian, sehingga retry webhook/konektor (1 dan 5 menit) tidak akan tepat waktu. Alternatif: jalankan `pnpm --filter @aevia/api dispatch -- --watch` di server mana pun yang punya `DATABASE_URL`, atau panggil endpoint dari penjadwal luar.
+1. Neon: migrasi, admin platform pertama, konfigurasi klinik DrMetz dan 3 cabang.
+2. API Worker: Hyperdrive, R2, secret, deploy. Cek `/health`.
+3. Web dan console (Fase 4) dengan `API_URL` ke Worker.
+4. Uji alur: pasien masuk → assessment → permintaan konsultasi → staf menerima; Form Cepat tiap cabang.
+5. Arahkan domain, lalu arsipkan project Supabase dan Vercel lama setelah stabil.
 
-### Domain klinik
+## 5. Pemeriksaan keamanan sebelum rilis
 
-Tambahkan domain klinik ke project `aevia-web` di Vercel (Domains). Admin klinik mengisi domain di Pengaturan → Merek; admin platform memverifikasinya (Admin → Klinik). Setelah itu `proxy.ts` memetakan host ke `/c/:slug`.
-
-### API sebagai Vercel Function
-
-`apps/api/src/vercel.ts` membungkus Fastify (satu app per instance, tanpa migrasi saat start). Saat build, `scripts/build-vercel.mjs` membundelnya dengan esbuild ke `.vercel/output` (Build Output API v3); semua path diarahkan ke fungsi itu. Cron tetap didefinisikan di `vercel.json`.
-
-## 3. Urutan deploy pertama
-
-1. Supabase: bucket, `pnpm db:migrate`, platform admin pertama.
-2. Vercel `aevia-api` dengan semua variabel di atas. Cek `GET /health` dan `/docs`.
-3. `aevia-web` dan `aevia-console` dengan `API_URL`.
-4. Admin platform masuk di konsol (OTP via email), membuat klinik pertama.
-5. Uji alur: pasien masuk → assessment → permintaan konsultasi → staf menerima.
-6. (Opsional) `aevia-mcp`.
-
-## 4. Pemeriksaan keamanan sebelum rilis
-
-- [ ] `JWT_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET` acak dan berbeda; tersimpan hanya di Vercel.
-- [ ] Bucket `skin-photos` privat; `STORAGE_DRIVER=supabase`.
+- [ ] `JWT_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET` acak dan berbeda; tersimpan hanya sebagai secret Cloudflare.
+- [ ] Bucket R2 `aevia-photos` privat (tanpa domain publik / r2.dev).
 - [ ] `aevia_app` bukan superuser dan tanpa BYPASSRLS (`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname='aevia_app'` → `f, f`).
-- [ ] Role `anon`/`authenticated` tidak punya hak pada tabel publik (migrasi 0013).
 - [ ] Email OTP terkirim dari domain terverifikasi; tidak ada kode OTP di log produksi.
 - [ ] Data seed demo tidak ada di database produksi.
 
-## 5. Menjalankan test terhadap Postgres sungguhan
+## 6. Menjalankan test terhadap Postgres sungguhan
 
 ```bash
 AEVIA_TEST_PG_URL=postgres://owner:pw@localhost:5432/postgres pnpm test

@@ -1,4 +1,4 @@
-import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import type { RoutePlugin } from "../../http/kernel";
 import { z } from "zod";
 import { checkinBodySchema, checkinFormSchema, progressSchema, reminderListSchema } from "@aevia/core";
 import { requireRole } from "../auth/guard";
@@ -7,7 +7,7 @@ import { checkinForm, dueReminders, markRead, patientProgress, staffProgress, su
 
 const idParam = z.object({ id: z.uuid() });
 
-export const progressRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx }> = async (app, { ctx }) => {
+export const progressRoutes: RoutePlugin<{ ctx: AuthCtx }> = async (app, { ctx }) => {
   const patient = requireRole(ctx.secret, ctx.now, "patient");
   const pro = requireRole(ctx.secret, ctx.now, "professional");
   const p = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({

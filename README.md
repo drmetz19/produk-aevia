@@ -72,7 +72,7 @@ Default Sovia memakai skrip deterministik. Admin klinik dapat menyalakan mode LL
 - KlinikSistem: [docs/integrasi/kliniksistem.md](docs/integrasi/kliniksistem.md)
 - BeautyCode: [docs/integrasi/beautycode.md](docs/integrasi/beautycode.md)
 - MCP (Claude Desktop / Claude Code): [docs/integrasi/mcp.md](docs/integrasi/mcp.md)
-- Deploy Supabase + Vercel: [docs/deploy.md](docs/deploy.md)
+- Deploy Neon + Cloudflare: [docs/deploy.md](docs/deploy.md)
 
 ## Prinsip yang dijaga kode
 

@@ -1,14 +1,5 @@
-import Fastify from "fastify";
-import cors from "@fastify/cors";
-import swagger from "@fastify/swagger";
-import swaggerUi from "@fastify/swagger-ui";
-import {
-  hasZodFastifySchemaValidationErrors,
-  jsonSchemaTransform,
-  serializerCompiler,
-  validatorCompiler,
-  type ZodTypeProvider,
-} from "fastify-type-provider-zod";
+import { createKernel } from "./http/kernel";
+import { swaggerUiDocs } from "./http/docs";
 import { SCOPES, SCOPE_LABELS, type LLMProvider } from "@aevia/core";
 import type { Db } from "@aevia/db";
 import { clinicRoutes } from "./modules/clinics/routes";
@@ -58,19 +49,21 @@ export interface AppDeps {
   llmTimeoutMs?: number;
   /** Log alasan fallback LLM (default: console.warn kecuali test). */
   llmLog?: (msg: string) => void;
+  /** Halaman Swagger UI di /docs (berkas swagger-ui-dist dibaca dari disk). Dimatikan di Cloudflare Workers; /v1/openapi.json tetap ada. */
+  docsUi?: boolean;
 }
 
 const isTestEnv = () => process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
 
-/** Dipakai server lokal dan (nanti) Vercel Function: tidak membuka port di sini. */
-export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog }: AppDeps) {
+/** Dipakai server lokal (server.ts) dan Cloudflare Workers (worker.ts): tidak membuka port di sini. */
+export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog, docsUi = true }: AppDeps) {
   const ctx = { db, secret: resolveSecret(jwtSecret), sender: otpSender, now, consoleUrl: consoleUrl ?? consoleUrlFromEnv() };
   const encKey = encryptionKey ?? resolveEncryptionKey();
   await reencryptWebhookSecrets(db, encKey); // migrasi data idempoten: rahasia webhook lama → terenkripsi
   const provider = llmProvider ?? (anthropicApiKey && !isTestEnv() ? new ClaudeProvider(anthropicApiKey) : undefined);
   const llm = createLlmEngine({ db, provider, now, timeoutMs: llmTimeoutMs, log: llmLog ?? (isTestEnv() ? undefined : (m) => console.warn(m)) });
   const files = storage ?? storageFromEnv(ctx.secret);
-  const app = Fastify({ logger: false }).withTypeProvider<ZodTypeProvider>();
+  const app = createKernel({ cors: true });
   app.decorate("isStaffActive", (staffId: string, clinicId: string) => isStaffActive(db, staffId, clinicId));
   // Body JSON kosong (content-type JSON tanpa isi) diperlakukan sebagai tanpa body, bukan 400.
   // Klien lama dan integrasi sering mengirim header ini pada POST tanpa payload.
@@ -80,8 +73,6 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
     if (text.trim() === "") return done(null, undefined);
     jsonParser(req, text, done);
   });
-  app.setValidatorCompiler(validatorCompiler);
-  app.setSerializerCompiler(serializerCompiler);
 
   app.setNotFoundHandler((_req, reply) =>
     reply.code(404).send({ error: "not_found", message: "Halaman yang Anda cari belum ditemukan." }),
@@ -96,7 +87,7 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
     if (err instanceof AuthError) {
       return reply.code(err.status).send({ error: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) });
     }
-    if (hasZodFastifySchemaValidationErrors(err) || err.validation || err.statusCode === 400) {
+    if (err.validation || err.statusCode === 400) {
       return reply.code(400).send({ error: "bad_request", message: "Ada bagian yang belum terisi atau belum sesuai. Mohon periksa kembali." });
     }
     return reply.code(err.statusCode ?? 500).send({
@@ -105,9 +96,8 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
     });
   });
 
-  await app.register(cors, { origin: true });
-  await app.register(swagger, {
-    openapi: {
+  app.openapi(
+    {
       openapi: "3.1.0",
       info: {
         title: "AEVIA API",
@@ -129,14 +119,9 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
         },
       },
     },
-    transform: (arg) => {
-      const r = jsonSchemaTransform(arg);
-      const sch = r.schema as { tags?: string[] } | undefined;
-      if (sch && !sch.tags) sch.tags = [arg.url.split("/")[2] ?? "umum"];
-      return r;
-    },
-  });
-  await app.register(swaggerUi, { routePrefix: "/docs", staticCSP: true, ...(process.env.SWAGGER_UI_STATIC_DIR ? { baseDir: process.env.SWAGGER_UI_STATIC_DIR } : {}), uiConfig: { docExpansion: "list", deepLinking: false } });
+    { defaultTags: (url) => [url.split("/")[2] ?? "umum"] },
+  );
+  if (docsUi) app.serveDocs(swaggerUiDocs("/v1/openapi.json"));
 
   app.get("/health", async () => ({ status: "ok" }));
   app.get("/v1/openapi.json", { schema: { hide: true } }, async () => app.swagger());

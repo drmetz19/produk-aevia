@@ -12,3 +12,5 @@ next-env.d.ts
 .vercel
 # Lembar kredensial yang sudah diisi (template: docs/integrasi/mcp-kredensial.md)
 *.kredensial.md
+.dev.vars
+.wrangler/

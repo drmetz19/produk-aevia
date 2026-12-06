@@ -11,28 +11,27 @@
     "build": "tsc -p .",
     "typecheck": "tsc -p .",
     "test": "vitest run --hookTimeout=60000",
-    "build:vercel": "node scripts/build-vercel.mjs",
-    "simulasi:cabang": "tsx src/simulation/simulasi-cabang-cli.ts"
+    "simulasi:cabang": "tsx src/simulation/simulasi-cabang-cli.ts",
+    "dev:worker": "wrangler dev",
+    "deploy:worker": "wrangler deploy",
+    "build:worker": "wrangler deploy --dry-run --outdir .wrangler/dist"
   },
   "dependencies": {
     "@aevia/core": "workspace:*",
     "@aevia/db": "workspace:*",
     "@anthropic-ai/sdk": "0.131.0",
-    "@fastify/cors": "11.3.0",
-    "@fastify/swagger": "9.9.1",
-    "@fastify/swagger-ui": "^5.2.6",
-    "@supabase/supabase-js": "2.117.2",
     "drizzle-orm": "0.45.3",
-    "fastify": "5.12.5",
-    "fastify-type-provider-zod": "7.0.0",
     "jose": "6.2.12",
+    "swagger-ui-dist": "^5.36.0",
     "zod": "4.6.5"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
     "@types/node": "22.20.5",
     "esbuild": "0.28.2",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "vitest": "5.0.3"
+    "vitest": "5.0.3",
+    "wrangler": "^4.171.0"
   }
 }

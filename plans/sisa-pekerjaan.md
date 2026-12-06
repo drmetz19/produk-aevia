@@ -76,10 +76,12 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 ## J. Database Neon + hosting Cloudflare — PRD: plans/prd-ekosistem-neon.md
 
 - [x] Keputusan 2026-12-06: **semua database di Neon**, hosting Cloudflare (mengganti keputusan D1; fondasi D1 dihapus, ada di commit 9e2aedc)
-- [~] Fase 1 database AEVIA di Neon: struktur siap (project `aevia`, 19 migrasi, RLS teruji); sisa salin konfigurasi dari Supabase + arahkan API ke Neon
-- [ ] Fase 2 API ke Workers (Hono + Hyperdrive)
-- [ ] Fase 3 R2 + Cron Triggers · Fase 4 web/console ke Workers
-- [ ] Fase 5 konektor KlinikSistem & BeautyCode · Fase 6 go-live, pensiunkan Supabase & Vercel
+- [x] Dokter 2026-12-06: tidak pakai Vercel & Supabase lagi (entry Vercel API + driver Supabase Storage dihapus dari kode)
+- [~] Fase 1 database AEVIA di Neon: struktur siap (project `aevia`, 19 migrasi, RLS teruji); sisa sambungkan via Hyperdrive (dibantu Dokter) + isi konfigurasi DrMetz baru
+- [~] Fase 2 API ke Workers: kode siap, lulus di `wrangler dev`; sisa Hyperdrive + R2 + secret + deploy (langkah di docs/deploy.md)
+- [~] Fase 3 R2 + Cron Triggers: kode siap, ikut deploy Fase 2
+- [ ] Fase 4 web/console/MCP ke Workers (OpenNext)
+- [ ] Fase 5 konektor KlinikSistem & BeautyCode · Fase 6 go-live, arsipkan Supabase & Vercel lama
 
 ## H. Di luar cakupan MVP (roadmap)
 

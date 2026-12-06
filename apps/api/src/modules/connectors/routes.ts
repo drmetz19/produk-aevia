@@ -1,5 +1,4 @@
-import type { FastifyInstance } from "fastify";
-import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import type { Kernel } from "../../http/kernel";
 import { z } from "zod";
 import {
   beautycodeConfigInputSchema,
@@ -23,8 +22,8 @@ const eventIdHeader = z.object({ "x-event-id": z.string().trim().min(1).max(120)
 const apiSec: Record<string, string[]>[] = [{ apiKey: [] }, { oauth2: [] }];
 const staffSec: Record<string, string[]>[] = [{ staffToken: [] }];
 
-export function registerConnectorRoutes(app: FastifyInstance, o: { ctx: AuthCtx; ad: IntegrationAuthDeps; encryptionKey: Uint8Array; fetchFn?: typeof fetch }) {
-  const a = app.withTypeProvider<ZodTypeProvider>();
+export function registerConnectorRoutes(app: Kernel, o: { ctx: AuthCtx; ad: IntegrationAuthDeps; encryptionKey: Uint8Array; fetchFn?: typeof fetch }) {
+  const a = app;
   const { ctx, ad } = o;
   const clinicAdmin = requireRole(ctx.secret, ctx.now, "clinic_admin");
   const sc = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({ db: ctx.db, clinicId: req.principal!.clinic_id!, actorId: req.principal!.sub, now: ctx.now(), encryptionKey: o.encryptionKey, fetchFn: o.fetchFn });

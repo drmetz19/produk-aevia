@@ -2,17 +2,18 @@
 
 > **Dokumen hidup.** Diperbarui setiap ada keputusan atau kemajuan. Bagian "Status" dan "Riwayat perubahan" selalu mencerminkan keadaan terakhir.
 
-## Status (terakhir diperbarui 2026-12-06)
+## Status (terakhir diperbarui 2026-12-06, sore)
 
 | Bagian | Status |
 | --- | --- |
 | Keputusan database: **Neon untuk semua** | ✅ Disetujui 2026-12-06 |
-| Fase 1 — Database AEVIA di Neon | 🟡 Struktur siap (project `aevia`, 19 migrasi, RLS teruji). Sisa: salin konfigurasi dari Supabase, arahkan API ke Neon |
-| Fase 2 — API AEVIA ke Cloudflare Workers | ⬜ Belum mulai |
-| Fase 3 — Foto ke R2, tugas terjadwal ke Cron Triggers | ⬜ Belum mulai |
+| Keputusan hosting: **tanpa Vercel & Supabase** | ✅ Ditegaskan Dokter 2026-12-06 |
+| Fase 1 — Database AEVIA di Neon | 🟡 Struktur siap (project `aevia`, 19 migrasi, RLS teruji). Sisa: sambungkan API ke Neon lewat Hyperdrive (dibantu Dokter), isi konfigurasi DrMetz (baru, tanpa salin dari Supabase) |
+| Fase 2 — API AEVIA ke Cloudflare Workers | 🟡 Kode siap & teruji di runtime Workers lokal (`wrangler dev`). Sisa: buat Hyperdrive + bucket R2 + secret di akun Cloudflare, lalu deploy |
+| Fase 3 — Foto ke R2, tugas terjadwal ke Cron Triggers | 🟡 Kode siap (driver R2, handler Cron tiap menit), ikut deploy Fase 2 |
 | Fase 4 — Web pasien & console ke Workers | ⬜ Belum mulai |
 | Fase 5 — Konektor ekosistem (KlinikSistem, BeautyCode) | ⬜ Belum mulai (kontrak API sudah ada di `docs/integrasi/`) |
-| Fase 6 — Go-live, pensiunkan Supabase & Vercel | ⬜ Belum mulai |
+| Fase 6 — Go-live, arsipkan Supabase & Vercel lama | ⬜ Belum mulai |
 
 ## Riwayat perubahan
 
@@ -21,6 +22,8 @@
 | 2026-12-06 | Keputusan awal: Cloudflare D1, tanpa Neon. Fondasi D1 dibangun (commit 9e2aedc). |
 | 2026-12-06 | **Keputusan diubah: semua database di Neon.** Alasan: kliniksistem, beauty-code-tracker, workspacedrmetz, dan qilens ternyata sudah di Neon; AEVIA sendiri Postgres. Fondasi D1 dihapus dari kode (tetap ada di riwayat git, commit 9e2aedc). PRD ini dibuat. |
 | 2026-12-06 | Fase 1: project Neon `aevia` dibuat (Singapura, Postgres 17, id `rapid-art-54171013`). 19 migrasi dijalankan lewat konektor Neon (jaringan sesi ini tidak bisa konek langsung). Hasil: 39 tabel (sama dengan Supabase), RLS di 38 tabel, role `aevia_app` bukan superuser & tanpa BYPASSRLS, uji isolasi antarklinik lulus. |
+| 2026-12-06 | **Dokter: tidak pakai Vercel & Supabase lagi**; langkah menyambung API ke Neon dibantu Dokter nanti. Konfigurasi DrMetz diisi baru (tidak disalin dari Supabase). Entry Vercel API dan driver Supabase Storage dihapus dari kode. |
+| 2026-12-06 | Fase 2–3 (kode): Fastify ternyata tidak bisa jalan di Workers (membuat kode saat runtime, dilarang di Workers). Diganti lapisan HTTP sendiri (`apps/api/src/http/kernel.ts`) yang meniru perilaku Fastify, sehingga 100 route dan seluruh tes tidak ditulis ulang. Entry Worker (`worker.ts`): koneksi Neon via Hyperdrive per request, foto di R2, Cron Triggers tiap menit. Hasil: 179 tes API lulus (PGlite & Postgres sungguhan), 11 tes MCP lulus; di `wrangler dev`: health, OpenAPI (100 path), Form Cepat cabang Cibadak, login staf, isolasi antarklinik, unggah ke R2, cron, 20 request paralel semuanya lulus. |
 
 ## Problem Statement
 
@@ -72,12 +75,12 @@ Yang belum jelas: **"Nexora"**, tidak ditemukan di akun Cloudflare maupun Neon (
 
 ## Fase pelaksanaan
 
-1. **Database AEVIA di Neon.** Buat project Neon `aevia` (Singapura). Jalankan migrasi 0001–0019 (termasuk role `aevia_app` tanpa BYPASSRLS). Uji seluruh tes dan simulasi Form Cepat terhadap Neon (staging dulu). Arahkan API yang sekarang (Vercel) ke Neon: cara tercepat keluar dari Supabase tanpa mengubah kode.
-2. **API AEVIA ke Cloudflare Workers.** Port Fastify → Hono modul per modul; koneksi Neon lewat Hyperdrive (driver `pg`, transaksi `withTenant` tetap jalan). Selesai bila 177 tes API lulus di Workers.
-3. **Foto & tugas terjadwal.** Driver penyimpanan R2 (bucket privat, URL bertanda tangan) menggantikan Supabase Storage; dispatcher webhook dari Vercel Cron ke Cron Triggers.
+1. **Database AEVIA di Neon.** Buat project Neon `aevia` (Singapura). Jalankan migrasi 0001–0019 (termasuk role `aevia_app` tanpa BYPASSRLS). Sambungkan API (Worker) ke Neon lewat Hyperdrive; langkah ini dibantu Dokter.
+2. **API AEVIA ke Cloudflare Workers.** Fastify diganti lapisan HTTP ringan yang jalan di Node dan Workers (bukan Hono: dengan meniru API Fastify, route & tes tidak perlu ditulis ulang). Koneksi Neon lewat Hyperdrive (driver `pg`, transaksi `withTenant` tetap jalan). Selesai bila seluruh tes lulus dan alur utama lulus di runtime Workers.
+3. **Foto & tugas terjadwal.** Driver penyimpanan R2 (bucket privat, URL bertanda tangan) menggantikan Supabase Storage; dispatcher webhook dijalankan Cron Triggers tiap menit.
 4. **Web pasien & console ke Workers** (OpenNext), domain diarahkan.
 5. **Konektor ekosistem.** Kontrak sudah ada: `docs/integrasi/kliniksistem.md` (booking keluar, status kunjungan & pembayaran masuk), `docs/integrasi/beautycode.md`, `docs/integrasi/crm.md`. Yang dibangun: sisi penerima di KlinikSistem & BeautyCode, pencocokan pasien lewat nomor HP, dan Form Cepat cabang ikut terkirim ke KlinikSistem.
-6. **Go-live.** Belum ada pasien sungguhan, jadi yang dipindah cukup konfigurasi (klinik DrMetz, 3 cabang, program, voucher, staf). Uji simulasi penuh, arahkan domain, arsipkan Supabase dan project Vercel setelah stabil.
+6. **Go-live.** Belum ada pasien sungguhan, jadi cukup mengisi konfigurasi baru di Neon (klinik DrMetz, 3 cabang, program, voucher, staf). Uji simulasi penuh, arahkan domain, arsipkan Supabase dan project Vercel lama.
 
 Selama pindah, sistem yang sekarang tetap jalan sampai pengganti lulus uji, jadi tidak ada masa layanan mati.
 
@@ -87,11 +90,14 @@ Selama pindah, sistem yang sekarang tetap jalan sampai pengganti lulus uji, jadi
 - **Project Neon terpisah per aplikasi, region sama.** Tiap aplikasi tetap punya migrasi dan siklus rilisnya sendiri; gangguan satu aplikasi tidak menjatuhkan yang lain. Penyatuan ke satu project (schema per aplikasi) tetap terbuka nanti bila perlu query gabungan langsung.
 - **Integrasi lewat API + webhook HMAC,** bukan akses langsung ke database aplikasi lain. Sudah ada di AEVIA: kunci API per klinik, OAuth client-credentials, webhook keluar bertanda tangan, MCP.
 - **Kunci pasien lintas aplikasi = nomor HP `62…`** (normalisasi sama dengan Form Cepat), email sebagai cadangan. Consent tetap per aplikasi/klinik.
-- **Hyperdrive** untuk koneksi Workers → Neon (pooling + cache).
+- **Hyperdrive** untuk koneksi Workers → Neon (pooling + cache). Koneksi dibuka per request (Workers melarang objek I/O dipakai lintas request) dan app memakai `Db` yang diteruskan ke koneksi request aktif (AsyncLocalStorage).
+- **Lapisan HTTP sendiri, bukan Fastify/Hono:** Fastify dilarang di Workers (`new Function`). Lapisan pengganti meniru bagian Fastify yang dipakai (validasi zod sebelum preHandler, serialisasi respons lewat skema yang membuang kolom tak terdaftar, CORS, parser body per modul, OpenAPI 3.1, `inject`). Swagger UI `/docs` hanya di Node; Workers menyajikan `/v1/openapi.json`.
+- **Rate limit integrasi** tetap di memori per isolate (pagar kasar). Bila perlu akurat lintas isolate: Durable Object.
 
 ## Testing Decisions
 
-- Seluruh suite (sekarang 280 tes) dijalankan terhadap Neon staging sebelum produksi dialihkan.
+- Seluruh suite dijalankan terhadap Postgres sungguhan (`AEVIA_TEST_PG_URL`) dan Neon staging sebelum produksi dialihkan.
+- Alur utama diuji di runtime Workers lokal (`wrangler dev` + Postgres lokal + R2 lokal) sebelum deploy.
 - Tes isolasi antarklinik (RLS) wajib lulus di Neon dengan role `aevia_app`.
 - Simulasi Form Cepat (`pnpm --filter @aevia/api simulasi:cabang`) dijalankan ulang di setiap fase.
 - Konektor diuji dengan kontrak di `docs/integrasi/` (tanda tangan HMAC, percobaan ulang, idempoten).
@@ -108,3 +114,4 @@ Selama pindah, sistem yang sekarang tetap jalan sampai pengganti lulus uji, jadi
 2. Paket Neon berbayar: kapan dinaikkan (semua project masih paket gratis, batas 1 GB per cabang database).
 3. Data cabang: nomor WhatsApp, alamat lengkap, jam buka tiap cabang.
 4. Konektor mana yang didahulukan setelah Fase 1 (usulan: KlinikSistem, karena langsung dipakai di cabang).
+5. Akses akun Cloudflare untuk membuat Hyperdrive, bucket R2, dan secret (ENCRYPTION_KEY: pakai nilai lama bila ada rahasia webhook yang sudah tersimpan; kalau belum ada, buat baru).

@@ -1,0 +1,25 @@
+// API AEVIA di Cloudflare Workers. Lihat plans/prd-ekosistem-neon.md (Fase 2).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aevia-api",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "alias": { "@electric-sql/pglite": "./src/worker-stubs/pglite.ts" },
+  "observability": { "enabled": true },
+  // Neon lewat Hyperdrive. `id` diisi setelah konfigurasi Hyperdrive dibuat (langkah sambung Neon, dibantu Dokter):
+  //   npx wrangler hyperdrive create aevia-neon --connection-string="<koneksi langsung Neon>"
+  // localConnectionString dipakai `wrangler dev` (Postgres lokal).
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "00000000000000000000000000000000",
+      "localConnectionString": "postgres://aevia_owner:lokal@127.0.0.1:5432/aevia_dev"
+    }
+  ],
+  // Foto klinis: bucket privat, dibaca hanya lewat /v1/files/:id bertanda tangan.
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "aevia-photos" }],
+  // Dispatcher webhook keluar + tarik BeautyCode tiap menit (retry webhook/konektor 1 dan 5 menit).
+  "triggers": { "crons": ["* * * * *"] }
+  // Secret (wrangler secret put): JWT_SECRET, ENCRYPTION_KEY, CRON_SECRET, ANTHROPIC_API_KEY, dan kredensial OTP.
+}
