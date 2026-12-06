@@ -103,3 +103,5 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 ## H. Di luar cakupan MVP (roadmap)
 
 Pembayaran/checkout · video call bawaan · analisis foto otomatis AI · modul Body Type · aplikasi native · penautan akun lintas klinik · Konektor.id · DrMetz Ecosystem
+- [ ] Dokter mencoba Ruang konsul (`/konsul`) di tablet ruang praktik setelah console tayang di Cloudflare; catat yang perlu diubah
+- [ ] QR dari alat skin analyzer: admin unggah gambar QR, AEVIA membaca tautannya dan menarik foto hasil. Menunggu contoh gambar QR + nama alat/aplikasi dari Dokter

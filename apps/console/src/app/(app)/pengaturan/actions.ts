@@ -283,7 +283,16 @@ export async function saveAnalysis(_p: SettingsState, fd: FormData): Promise<Set
   const note = str(fd, "analysis_note");
   const recommendations = fd.getAll("rec").map((x) => String(x).trim()).filter(Boolean);
   const r = await call("PATCH", `/v1/staff/quick-registrations/${str(fd, "id")}`, { analysis_note: note || null, recommendations });
+  if (r.ok) revalidatePath("/konsul");
   return done(r, "Catatan & rekomendasi tersimpan.", "/pendaftaran");
+}
+
+/** Ruang konsul: tandai konsultasi pasien selesai (atau buka lagi). */
+export async function setConsultDone(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const reopen = str(fd, "reopen") === "1";
+  const r = await call("PATCH", `/v1/staff/quick-registrations/${str(fd, "id")}`, { status: reopen ? "contacted" : "done" });
+  if (r.ok) revalidatePath("/pendaftaran");
+  return done(r, reopen ? "Konsultasi dibuka lagi." : "Konsultasi ditandai selesai.", "/konsul");
 }
 
 /** Template rekomendasi klinik (satu per baris). */

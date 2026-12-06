@@ -18,6 +18,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           { href: "/admin/asisten", label: "Nama asisten", icon: "sparkles" },
         ]
       : [
+          { href: "/konsul", label: "Ruang konsul", icon: "stethoscope" },
           { href: "/antrean", label: "Antrean", icon: "clipboard" },
           { href: "/pendaftaran", label: "Pendaftaran cabang", icon: "mapPin" },
         ]),
