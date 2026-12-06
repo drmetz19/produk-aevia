@@ -13,7 +13,7 @@ export interface SignedUrlInput {
 
 /** Penyimpanan berkas. Akses HANYA lewat URL bertanda tangan berumur pendek. */
 export interface StorageProvider {
-  driver: "local" | "supabase";
+  driver: "local" | "supabase" | "r2";
   put(key: string, data: Uint8Array, contentType: string): Promise<void>;
   remove(key: string): Promise<void>;
   /** Dibaca API untuk melayani berkas (foto lewat URL bertanda tangan; aset merek lewat endpoint publik). */
@@ -93,6 +93,42 @@ export function createSupabaseStorage(opts: { url: string; serviceKey: string; b
       const { data, error } = await (await get()).storage.from(opts.bucket).createSignedUrl(key, ttlSeconds);
       if (error || !data) throw new Error(`URL bertanda tangan gagal: ${error?.message ?? "tidak diketahui"}`);
       return data.signedUrl;
+    },
+  };
+}
+
+/** Bagian binding R2 (Cloudflare) yang dipakai; ditulis sendiri agar paket ini tidak bergantung pada tipe Workers. */
+export interface R2BucketLike {
+  put(key: string, value: Uint8Array, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
+  delete(key: string): Promise<void>;
+}
+
+/**
+ * Driver Cloudflare R2 (binding bucket privat). Berkas TIDAK pernah dibuka langsung dari R2: URL bertanda tangan
+ * mengarah ke API (/v1/files/:id) seperti driver lokal, sehingga consent foto dicek pada setiap permintaan.
+ */
+export function createR2Storage(opts: { bucket: R2BucketLike; secret: Uint8Array }): StorageProvider {
+  const safe = (key: string) => {
+    if (!key || key.includes("..") || key.startsWith("/")) throw new Error("Kunci berkas tidak valid.");
+    return key;
+  };
+  return {
+    driver: "r2",
+    async put(key, data, contentType) {
+      await opts.bucket.put(safe(key), data, { httpMetadata: { contentType } });
+    },
+    async remove(key) {
+      await opts.bucket.delete(safe(key));
+    },
+    async read(key) {
+      const obj = await opts.bucket.get(safe(key));
+      return obj ? new Uint8Array(await obj.arrayBuffer()) : null;
+    },
+    async signedUrl({ photoId, clinicId, ttlSeconds, now }) {
+      const exp = Math.floor(now.getTime() / 1000) + ttlSeconds;
+      const sig = signFileToken(opts.secret, photoId, clinicId, exp);
+      return `/v1/files/${photoId}?c=${clinicId}&e=${exp}&s=${sig}`;
     },
   };
 }

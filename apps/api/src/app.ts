@@ -58,19 +58,25 @@ export interface AppDeps {
   llmTimeoutMs?: number;
   /** Log alasan fallback LLM (default: console.warn kecuali test). */
   llmLog?: (msg: string) => void;
+  /** Halaman Swagger UI di /docs (butuh berkas statis dari disk). Cloudflare Workers mematikannya; /v1/openapi.json tetap ada. */
+  swaggerUi?: boolean;
+  /** Batas waktu pemuatan plugin Fastify (ms). Worker memakai 0 (tanpa batas): jam di Workers tidak berjalan selama CPU sibuk. */
+  pluginTimeout?: number;
+  /** Migrasi data saat start (enkripsi ulang rahasia webhook lama). Worker mematikannya: tidak boleh ada I/O sebelum permintaan pertama. */
+  startupDataMigration?: boolean;
 }
 
 const isTestEnv = () => process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
 
 /** Dipakai server lokal dan (nanti) Vercel Function: tidak membuka port di sini. */
-export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog }: AppDeps) {
+export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog, swaggerUi: withSwaggerUi = true, pluginTimeout, startupDataMigration = true }: AppDeps) {
   const ctx = { db, secret: resolveSecret(jwtSecret), sender: otpSender, now, consoleUrl: consoleUrl ?? consoleUrlFromEnv() };
   const encKey = encryptionKey ?? resolveEncryptionKey();
-  await reencryptWebhookSecrets(db, encKey); // migrasi data idempoten: rahasia webhook lama → terenkripsi
+  if (startupDataMigration) await reencryptWebhookSecrets(db, encKey); // migrasi data idempoten: rahasia webhook lama → terenkripsi
   const provider = llmProvider ?? (anthropicApiKey && !isTestEnv() ? new ClaudeProvider(anthropicApiKey) : undefined);
   const llm = createLlmEngine({ db, provider, now, timeoutMs: llmTimeoutMs, log: llmLog ?? (isTestEnv() ? undefined : (m) => console.warn(m)) });
   const files = storage ?? storageFromEnv(ctx.secret);
-  const app = Fastify({ logger: false }).withTypeProvider<ZodTypeProvider>();
+  const app = Fastify({ logger: false, ...(pluginTimeout !== undefined ? { pluginTimeout } : {}) }).withTypeProvider<ZodTypeProvider>();
   app.decorate("isStaffActive", (staffId: string, clinicId: string) => isStaffActive(db, staffId, clinicId));
   // Body JSON kosong (content-type JSON tanpa isi) diperlakukan sebagai tanpa body, bukan 400.
   // Klien lama dan integrasi sering mengirim header ini pada POST tanpa payload.
@@ -136,7 +142,7 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
       return r;
     },
   });
-  await app.register(swaggerUi, { routePrefix: "/docs", staticCSP: true, ...(process.env.SWAGGER_UI_STATIC_DIR ? { baseDir: process.env.SWAGGER_UI_STATIC_DIR } : {}), uiConfig: { docExpansion: "list", deepLinking: false } });
+  if (withSwaggerUi) await app.register(swaggerUi, { routePrefix: "/docs", staticCSP: true, ...(process.env.SWAGGER_UI_STATIC_DIR ? { baseDir: process.env.SWAGGER_UI_STATIC_DIR } : {}), uiConfig: { docExpansion: "list", deepLinking: false } });
 
   app.get("/health", async () => ({ status: "ok" }));
   app.get("/v1/openapi.json", { schema: { hide: true } }, async () => app.swagger());
