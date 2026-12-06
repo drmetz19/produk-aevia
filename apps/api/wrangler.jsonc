@@ -1,5 +1,5 @@
 {
-  // API Aevia di Cloudflare Workers + D1 + R2. Ganti database_id setelah D1 dibuat (lihat docs/deploy-cloudflare.md).
+  // API Aevia di Cloudflare Workers + D1 + R2 (lihat docs/deploy-cloudflare.md). D1 "aevia" (APAC) dan R2 "aevia-files" sudah dibuat 6 Des 2026, skema 0001 sudah terpasang.
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "aevia-api",
   "main": "src/worker/index.ts",
@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "aevia",
-      "database_id": "GANTI_DENGAN_ID_D1",
+      "database_id": "eabaef0e-683e-4228-90aa-9bf4b31ad6d3",
       "migrations_dir": "../../packages/db/migrations-d1"
     }
   ],

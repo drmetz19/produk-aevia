@@ -22,6 +22,8 @@ Semua di satu akun Cloudflare: 3 Worker dari satu repo, 1 database D1, 1 bucket 
 
 ## 1. Buat resource (sekali)
 
+> Status 6 Des 2026: D1 `aevia` (APAC, id sudah di `apps/api/wrangler.jsonc`) dan R2 `aevia-files` **sudah dibuat**, dan migrasi `0001_base.sql` sudah terpasang (tercatat di tabel `d1_migrations`). Lewati langkah ini; mulai dari admin platform pertama dan secret.
+
 ```bash
 cd apps/api
 npx wrangler login
