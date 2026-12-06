@@ -73,12 +73,13 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [ ] Cetak QR per cabang untuk meja resepsionis
 - [ ] (Lanjutan) kelola cabang dari console Pengaturan
 
-## J. Pindah ke Cloudflare D1 — lihat docs/migrasi-database.md
+## J. Database Neon + hosting Cloudflare — PRD: plans/prd-ekosistem-neon.md
 
-- [x] Keputusan dr. Metz 2026-12-06: **Cloudflare D1, tanpa Neon** (Neon hanya bila terpaksa)
-- [x] Fase 1 fondasi D1: `packages/d1` (38 tabel SQLite, lapisan `tenant()` ber-clinic_id, 8 trigger immutability/append-only, migrator, seed, 13 tes di Miniflare)
-- [ ] Fase 2 API ke Workers (Hono) modul per modul
-- [ ] Fase 3 R2 + Cron Triggers · Fase 4 web/console · Fase 5 pindah data & go-live
+- [x] Keputusan 2026-12-06: **semua database di Neon**, hosting Cloudflare (mengganti keputusan D1; fondasi D1 dihapus, ada di commit 9e2aedc)
+- [ ] Fase 1 database AEVIA di Neon (migrasi 0001–0019, tes & simulasi lulus, API Vercel diarahkan ke Neon)
+- [ ] Fase 2 API ke Workers (Hono + Hyperdrive)
+- [ ] Fase 3 R2 + Cron Triggers · Fase 4 web/console ke Workers
+- [ ] Fase 5 konektor KlinikSistem & BeautyCode · Fase 6 go-live, pensiunkan Supabase & Vercel
 
 ## H. Di luar cakupan MVP (roadmap)
 

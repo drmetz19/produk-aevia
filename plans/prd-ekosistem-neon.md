@@ -1,0 +1,109 @@
+# PRD — Ekosistem DrMetz di Neon + Cloudflare
+
+> **Dokumen hidup.** Diperbarui setiap ada keputusan atau kemajuan. Bagian "Status" dan "Riwayat perubahan" selalu mencerminkan keadaan terakhir.
+
+## Status (terakhir diperbarui 2026-12-06)
+
+| Bagian | Status |
+| --- | --- |
+| Keputusan database: **Neon untuk semua** | ✅ Disetujui 2026-12-06 |
+| Fase 1 — Database AEVIA di Neon | ⏳ Berikutnya |
+| Fase 2 — API AEVIA ke Cloudflare Workers | ⬜ Belum mulai |
+| Fase 3 — Foto ke R2, tugas terjadwal ke Cron Triggers | ⬜ Belum mulai |
+| Fase 4 — Web pasien & console ke Workers | ⬜ Belum mulai |
+| Fase 5 — Konektor ekosistem (KlinikSistem, BeautyCode) | ⬜ Belum mulai (kontrak API sudah ada di `docs/integrasi/`) |
+| Fase 6 — Go-live, pensiunkan Supabase & Vercel | ⬜ Belum mulai |
+
+## Riwayat perubahan
+
+| Tanggal | Perubahan |
+| --- | --- |
+| 2026-12-06 | Keputusan awal: Cloudflare D1, tanpa Neon. Fondasi D1 dibangun (commit 9e2aedc). |
+| 2026-12-06 | **Keputusan diubah: semua database di Neon.** Alasan: kliniksistem, beauty-code-tracker, workspacedrmetz, dan qilens ternyata sudah di Neon; AEVIA sendiri Postgres. Fondasi D1 dihapus dari kode (tetap ada di riwayat git, commit 9e2aedc). PRD ini dibuat. |
+
+## Problem Statement
+
+DrMetz punya beberapa aplikasi yang tumbuh terpisah: AEVIA Consult (konsultasi healthy aging), KlinikSistem (operasional klinik: pasien, janji temu, rekam medis, kasir, stok), BeautyCode Tracker (konsultasi online, CRM, challenge, program belajar), Workspace DrMetz (dokumen, PO, rapat), dan QiLens (kursus). Datanya tersebar: AEVIA di Supabase, sisanya di Neon. Akibatnya:
+
+- Pasien yang sama tercatat berkali-kali di sistem berbeda dan tidak saling kenal.
+- Hasil konsultasi AEVIA tidak otomatis jadi reservasi di cabang.
+- Biaya dan perawatan infrastruktur terpecah di tiga penyedia (Supabase, Vercel, Neon + Cloudflare).
+
+## Solution
+
+1. **Satu penyedia database: Neon (Postgres).** Semua aplikasi memakai Neon, di region yang sama (Singapura, `aws-ap-southeast-1`). AEVIA dipindah dari Supabase ke Neon tanpa menulis ulang, karena sama-sama Postgres; pengaman antarklinik (RLS) tetap berlaku.
+2. **Satu penyedia hosting: Cloudflare.** Aplikasi di Workers (terhubung ke Neon lewat Hyperdrive), foto di R2, tugas terjadwal di Cron Triggers.
+3. **Satu identitas pasien lintas aplikasi.** Pasien dikenali lewat nomor HP yang dinormalkan ke format `62…` (dan email bila ada). Data tidak dipindah; aplikasi saling bertukar lewat API dan webhook bertanda tangan.
+4. **Bisa diperbesar bertahap.** Mulai di paket Neon yang cukup untuk sekarang; kapasitas komputasi dan penyimpanan dinaikkan saat pasien bertambah, tanpa pindah database lagi.
+
+## Inventaris sistem (dicek 2026-12-06)
+
+| Sistem | Database sekarang | Hosting | Isi utama |
+| --- | --- | --- | --- |
+| AEVIA Consult | Supabase Postgres (39 tabel) → **Neon** | Vercel → **Workers** | Assessment, konsultasi, SOAP, resep, rencana, progres, voucher, CRM, Form Cepat cabang |
+| KlinikSistem | Neon `kliniksistem` (84 tabel) | Workers | Pasien, janji temu, rekam medis, kasir, stok, fee, WA |
+| BeautyCode Tracker | Neon `beauty-code-tracker` (120 tabel) | Workers | Konsultasi online, CRM, challenge, program belajar, log harian, voucher |
+| Workspace DrMetz | Neon `workspacedrmetz` (25 tabel) | Workers | Dokumen, PO, rapat, cabang, divisi |
+| QiLens | Neon `qilens` (24 tabel) | Workers | Kursus, akses, order |
+
+Yang belum jelas: **"Nexora"**, tidak ditemukan di akun Cloudflare maupun Neon (lihat Pertanyaan terbuka).
+
+## User Stories
+
+### Pasien
+1. As a pasien, I want cukup mendaftar sekali dengan nomor HP, sehingga klinik mengenali saya di konsultasi online maupun di cabang.
+2. As a pasien, I want setelah konsultasi AEVIA disetujui, jadwal saya langsung tercatat di cabang pilihan, sehingga tidak perlu mengulang data di resepsionis.
+3. As a pasien, I want melihat riwayat kunjungan cabang di progres AEVIA, sehingga perjalanan perawatan saya utuh.
+
+### Staf cabang
+4. As a resepsionis, I want pendaftaran Form Cepat dan booking AEVIA muncul di KlinikSistem, sehingga hanya satu daftar antrean yang dipantau.
+5. As a resepsionis, I want status kunjungan dan pembayaran di KlinikSistem otomatis terkirim balik ke AEVIA.
+
+### Dokter
+6. As a dokter, I want melihat ringkasan assessment dan rencana AEVIA saat pasien datang ke cabang (bila pasien memberi consent).
+
+### Tim CRM / marketing
+7. As a tim CRM, I want kontak dan fase lead dari AEVIA dan BeautyCode tersambung, sehingga satu orang tidak dihubungi dua kali.
+
+### Pemilik / admin
+8. As a dr. Metz, I want semua data ada di satu penyedia (Neon) yang bisa diperbesar, sehingga tidak perlu pindah database lagi saat tumbuh.
+9. As a admin, I want setiap pertukaran data lintas aplikasi tercatat (audit + log webhook), sehingga bisa ditelusuri bila ada selisih.
+
+## Fase pelaksanaan
+
+1. **Database AEVIA di Neon.** Buat project Neon `aevia` (Singapura). Jalankan migrasi 0001–0019 (termasuk role `aevia_app` tanpa BYPASSRLS). Uji seluruh tes dan simulasi Form Cepat terhadap Neon (staging dulu). Arahkan API yang sekarang (Vercel) ke Neon: cara tercepat keluar dari Supabase tanpa mengubah kode.
+2. **API AEVIA ke Cloudflare Workers.** Port Fastify → Hono modul per modul; koneksi Neon lewat Hyperdrive (driver `pg`, transaksi `withTenant` tetap jalan). Selesai bila 177 tes API lulus di Workers.
+3. **Foto & tugas terjadwal.** Driver penyimpanan R2 (bucket privat, URL bertanda tangan) menggantikan Supabase Storage; dispatcher webhook dari Vercel Cron ke Cron Triggers.
+4. **Web pasien & console ke Workers** (OpenNext), domain diarahkan.
+5. **Konektor ekosistem.** Kontrak sudah ada: `docs/integrasi/kliniksistem.md` (booking keluar, status kunjungan & pembayaran masuk), `docs/integrasi/beautycode.md`, `docs/integrasi/crm.md`. Yang dibangun: sisi penerima di KlinikSistem & BeautyCode, pencocokan pasien lewat nomor HP, dan Form Cepat cabang ikut terkirim ke KlinikSistem.
+6. **Go-live.** Belum ada pasien sungguhan, jadi yang dipindah cukup konfigurasi (klinik DrMetz, 3 cabang, program, voucher, staf). Uji simulasi penuh, arahkan domain, arsipkan Supabase dan project Vercel setelah stabil.
+
+Selama pindah, sistem yang sekarang tetap jalan sampai pengganti lulus uji, jadi tidak ada masa layanan mati.
+
+## Implementation Decisions
+
+- **Neon, bukan D1:** 4 dari 5 aplikasi sudah di Neon; D1 tidak punya RLS, tidak punya transaksi interaktif, dan dibatasi 10 GB per database. Pindah AEVIA ke Neon hampir tanpa perubahan kode.
+- **Project Neon terpisah per aplikasi, region sama.** Tiap aplikasi tetap punya migrasi dan siklus rilisnya sendiri; gangguan satu aplikasi tidak menjatuhkan yang lain. Penyatuan ke satu project (schema per aplikasi) tetap terbuka nanti bila perlu query gabungan langsung.
+- **Integrasi lewat API + webhook HMAC,** bukan akses langsung ke database aplikasi lain. Sudah ada di AEVIA: kunci API per klinik, OAuth client-credentials, webhook keluar bertanda tangan, MCP.
+- **Kunci pasien lintas aplikasi = nomor HP `62…`** (normalisasi sama dengan Form Cepat), email sebagai cadangan. Consent tetap per aplikasi/klinik.
+- **Hyperdrive** untuk koneksi Workers → Neon (pooling + cache).
+
+## Testing Decisions
+
+- Seluruh suite (sekarang 280 tes) dijalankan terhadap Neon staging sebelum produksi dialihkan.
+- Tes isolasi antarklinik (RLS) wajib lulus di Neon dengan role `aevia_app`.
+- Simulasi Form Cepat (`pnpm --filter @aevia/api simulasi:cabang`) dijalankan ulang di setiap fase.
+- Konektor diuji dengan kontrak di `docs/integrasi/` (tanda tangan HMAC, percobaan ulang, idempoten).
+
+## Out of Scope
+
+- Menulis ulang KlinikSistem, BeautyCode, Workspace, atau QiLens.
+- Menggabungkan semua tabel ke satu database (bisa dipertimbangkan nanti).
+- Pembayaran/checkout di AEVIA, aplikasi native.
+
+## Pertanyaan terbuka
+
+1. **Nexora** itu mencakup aplikasi apa saja? Belum ditemukan di Cloudflare/Neon.
+2. Paket Neon berbayar: kapan dinaikkan (semua project masih paket gratis, batas 1 GB per cabang database).
+3. Data cabang: nomor WhatsApp, alamat lengkap, jam buka tiap cabang.
+4. Konektor mana yang didahulukan setelah Fase 1 (usulan: KlinikSistem, karena langsung dipakai di cabang).
