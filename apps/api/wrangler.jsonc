@@ -13,7 +13,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "00000000000000000000000000000000",
+      "id": "3489e0fa43e74c9fbc12362e04e8e7b7",
       "localConnectionString": "postgres://aevia_owner:lokal@127.0.0.1:5432/aevia_dev"
     }
   ],
