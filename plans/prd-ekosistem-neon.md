@@ -9,8 +9,8 @@
 | Keputusan database: **Neon untuk semua** | ✅ Disetujui 2026-12-06 |
 | Keputusan hosting: **tanpa Vercel & Supabase** | ✅ Ditegaskan Dokter 2026-12-06 |
 | Fase 1 — Database AEVIA di Neon | 🟡 Struktur siap (project `aevia`, 19 migrasi, RLS teruji). Sisa: sambungkan API ke Neon lewat Hyperdrive (dibantu Dokter), isi konfigurasi DrMetz (baru, tanpa salin dari Supabase) |
-| Fase 2 — API AEVIA ke Cloudflare Workers | 🟡 Kode siap & teruji di runtime Workers lokal (`wrangler dev`). Sisa: buat Hyperdrive + bucket R2 + secret di akun Cloudflare, lalu deploy |
-| Fase 3 — Foto ke R2, tugas terjadwal ke Cron Triggers | 🟡 Kode siap (driver R2, handler Cron tiap menit), ikut deploy Fase 2 |
+| Fase 2 — API AEVIA ke Cloudflare Workers | 🟡 Ter-deploy di https://aevia-api.projectcuan15.workers.dev (Hyperdrive `aevia-neon`, R2 `aevia-files`, secret JWT/enkripsi/cron terpasang). Sisa: Dokter isi `MAILKETING_API_TOKEN` + `OTP_FROM_EMAIL` sebagai Secret di dashboard Cloudflare (tanpa itu API menolak jalan di produksi, kini 500), lalu uji langsung |
+| Fase 3 — Foto ke R2, tugas terjadwal ke Cron Triggers | 🟡 Ter-deploy bersama Fase 2 (bucket R2 dan Cron tiap menit aktif); menunggu API bisa boot untuk diuji |
 | Fase 4 — Web pasien & console ke Workers | ⬜ Belum mulai |
 | Fase 5 — Konektor ekosistem (KlinikSistem, BeautyCode) | ⬜ Belum mulai (kontrak API sudah ada di `docs/integrasi/`) |
 | Fase 6 — Go-live, arsipkan Supabase & Vercel lama | ⬜ Belum mulai |
@@ -24,6 +24,7 @@
 | 2026-12-06 | Fase 1: project Neon `aevia` dibuat (Singapura, Postgres 17, id `rapid-art-54171013`). 19 migrasi dijalankan lewat konektor Neon (jaringan sesi ini tidak bisa konek langsung). Hasil: 39 tabel (sama dengan Supabase), RLS di 38 tabel, role `aevia_app` bukan superuser & tanpa BYPASSRLS, uji isolasi antarklinik lulus. |
 | 2026-12-06 | **Dokter: tidak pakai Vercel & Supabase lagi**; langkah menyambung API ke Neon dibantu Dokter nanti. Konfigurasi DrMetz diisi baru (tidak disalin dari Supabase). Entry Vercel API dan driver Supabase Storage dihapus dari kode. |
 | 2026-12-06 | Fase 2–3 (kode): Fastify ternyata tidak bisa jalan di Workers (membuat kode saat runtime, dilarang di Workers). Diganti lapisan HTTP sendiri (`apps/api/src/http/kernel.ts`) yang meniru perilaku Fastify, sehingga 100 route dan seluruh tes tidak ditulis ulang. Entry Worker (`worker.ts`): koneksi Neon via Hyperdrive per request, foto di R2, Cron Triggers tiap menit. Hasil: 179 tes API lulus (PGlite & Postgres sungguhan), 11 tes MCP lulus; di `wrangler dev`: health, OpenAPI (100 path), Form Cepat cabang Cibadak, login staf, isolasi antarklinik, unggah ke R2, cron, 20 request paralel semuanya lulus. |
+| 2026-12-06 | **Fase 2 deploy pertama.** Hyperdrive `aevia-neon` (id `3489e0fa…`) dibuat Dokter ke Neon `rapid-art-54171013`. Worker `aevia-api` ter-deploy dengan R2 `aevia-files`, Cron `* * * * *`, `NODE_ENV=production`, dan secret acak JWT_SECRET/ENCRYPTION_KEY/CRON_SECRET. Email OTP lewat Mailketing (pengirim terverifikasi: domain aginggracefully.site); token & alamat pengirim diisi Dokter langsung sebagai Secret di Cloudflare agar tidak lewat sesi. |
 
 ## Problem Statement
 

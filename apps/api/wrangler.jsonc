@@ -20,6 +20,9 @@
   // Foto klinis: bucket privat, dibaca hanya lewat /v1/files/:id bertanda tangan.
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "aevia-files" }],
   // Dispatcher webhook keluar + tarik BeautyCode tiap menit (retry webhook/konektor 1 dan 5 menit).
-  "triggers": { "crons": ["* * * * *"] }
-  // Secret (wrangler secret put): JWT_SECRET, ENCRYPTION_KEY, CRON_SECRET, ANTHROPIC_API_KEY, dan kredensial OTP.
+  "triggers": { "crons": ["* * * * *"] },
+  // Variabel biasa. Di `wrangler dev`, .dev.vars menimpa nilai ini.
+  "vars": { "NODE_ENV": "production" }
+  // Secret (wrangler secret put): JWT_SECRET, ENCRYPTION_KEY, CRON_SECRET, ANTHROPIC_API_KEY, dan kredensial OTP
+  // (MAILKETING_API_TOKEN + OTP_FROM_EMAIL, diisi Dokter sebagai Secret di dashboard Cloudflare).
 }
