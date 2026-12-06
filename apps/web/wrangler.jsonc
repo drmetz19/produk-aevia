@@ -1,0 +1,20 @@
+// Web pasien AEVIA (Next.js lewat OpenNext) di Cloudflare Workers. Lihat plans/prd-ekosistem-neon.md (Fase 4).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aevia-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+  "routes": [
+    { "pattern": "aevia.biz.id", "custom_domain": true },
+    { "pattern": "www.aevia.biz.id", "custom_domain": true }
+  ],
+  "workers_dev": true,
+  "vars": {
+    "API_URL": "https://api.aevia.biz.id",
+    // Host milik AEVIA sendiri (bukan domain klinik whitelabel).
+    "PLATFORM_HOSTS": "aevia.biz.id,www.aevia.biz.id,aevia-web.projectcuan15.workers.dev,localhost,127.0.0.1"
+  }
+}

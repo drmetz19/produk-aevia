@@ -99,7 +99,7 @@ export default async function Beranda({ params, searchParams }: { params: Promis
               <span aria-hidden="true" className="h-px w-6 bg-copper-light" />
               Beranda
             </p>
-            <h1 id="sapa" className="mt-2 text-balance font-bold text-[28px] leading-[1.15] sm:text-4xl">
+            <h1 id="sapa" className="mt-2 text-balance text-[28px] leading-[1.15] sm:text-4xl">
               Selamat datang di {clinic.name}
             </h1>
             <p className="mt-2 truncate text-[15px] text-white/70">Masuk sebagai {me.email}</p>

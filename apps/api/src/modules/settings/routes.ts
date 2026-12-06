@@ -1,4 +1,4 @@
-import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import type { RoutePlugin } from "../../http/kernel";
 import { z } from "zod";
 import {
   MAX_BRAND_ASSET_BYTES,
@@ -41,7 +41,7 @@ import * as vouch from "./vouchers";
 const idParam = z.object({ id: z.uuid() });
 const slugParam = z.object({ slug: z.string().min(1).max(64) });
 
-export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: StorageProvider; llmAvailable: () => boolean }> = async (app, { ctx, storage, llmAvailable }) => {
+export const settingsRoutes: RoutePlugin<{ ctx: AuthCtx; storage: StorageProvider; llmAvailable: () => boolean }> = async (app, { ctx, storage, llmAvailable }) => {
   const clinicAdmin = requireRole(ctx.secret, ctx.now, "clinic_admin");
   const platformAdmin = requireRole(ctx.secret, ctx.now, "aevia_admin");
   const sc = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({

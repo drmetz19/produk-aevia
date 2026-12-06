@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import type { RoutePlugin } from "../../http/kernel";
 import { z } from "zod";
 import {
   OAUTH_TOKEN_TTL_SECONDS,
@@ -58,7 +58,7 @@ export interface IntegrationDeps {
   encryptionKey: Uint8Array;
 }
 
-export const integrationRoutes: FastifyPluginAsyncZod<IntegrationDeps> = async (app, { ctx, fetchFn, rateLimit, cronSecret, encryptionKey }) => {
+export const integrationRoutes: RoutePlugin<IntegrationDeps> = async (app, { ctx, fetchFn, rateLimit, cronSecret, encryptionKey }) => {
   const limiter = new TokenBucketLimiter(rateLimit);
   const ad: IntegrationAuthDeps = { db: ctx.db, secret: ctx.secret, now: ctx.now, limiter };
   const clinicAdmin = requireRole(ctx.secret, ctx.now, "clinic_admin");
@@ -197,7 +197,7 @@ export const integrationRoutes: FastifyPluginAsyncZod<IntegrationDeps> = async (
   registerConnectorRoutes(app, { ctx, ad, encryptionKey, fetchFn });
   registerCrmRoutes(app, { ctx, ad });
 
-  // ---------- Dispatcher (Vercel Cron memanggil GET; POST juga diterima) ----------
+  // ---------- Dispatcher (Cron Triggers Cloudflare lewat worker.ts; GET dan POST diterima) ----------
   const cron = async (req: { headers: { authorization?: string } }) => {
     const secret = cronSecret ?? process.env.CRON_SECRET;
     if (!secret) throw new AuthError(503, "cron_not_configured", "Dispatcher belum dikonfigurasi: CRON_SECRET belum diatur.");

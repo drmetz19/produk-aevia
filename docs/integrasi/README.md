@@ -135,11 +135,7 @@ Langganan `*` menerima semua jenis di atas.
 Kejadian ditulis ke tabel outbox `events`; dispatcher menyebarkannya ke endpoint dan mengirim yang jatuh tempo (aman dijalankan paralel).
 
 - Lokal / server sendiri: `pnpm --filter @aevia/api dispatch` (satu putaran) atau `… dispatch -- --watch` (tiap 5 detik).
-- Vercel Cron: panggil `/v1/internal/dispatch` dengan `Authorization: Bearer $CRON_SECRET` (Vercel Cron mengirim `GET`; `POST` juga diterima). Contoh `vercel.json`:
-
-```json
-{ "crons": [{ "path": "/v1/internal/dispatch", "schedule": "* * * * *" }] }
-```
+- Cloudflare: Cron Triggers di `apps/api/wrangler.jsonc` (`* * * * *`) menjalankan handler `scheduled` di `apps/api/src/worker.ts`, yang memanggil `/v1/internal/dispatch` dengan `Authorization: Bearer $CRON_SECRET`. Penjadwal lain boleh memanggil rute yang sama (`GET` atau `POST`).
 
 Tanpa `CRON_SECRET` rute ini menjawab `503`.
 

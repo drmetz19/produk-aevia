@@ -1,10 +1,10 @@
-import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import type { RoutePlugin } from "../../http/kernel";
 import { z } from "zod";
 import { errorSchema, publicClinicSchema } from "@aevia/core";
 import type { Db } from "@aevia/db";
 import { getPublicClinic } from "./service";
 
-export const clinicRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }) => {
+export const clinicRoutes: RoutePlugin<{ db: Db }> = async (app, { db }) => {
   app.get(
     "/v1/clinics/:slug/public",
     {

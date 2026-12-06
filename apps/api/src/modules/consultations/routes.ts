@@ -1,11 +1,11 @@
-import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import type { RoutePlugin } from "../../http/kernel";
 import { createRequestSchema, draftBodySchema, draftSchema, myRequestsSchema, requestSchema } from "@aevia/core";
 import { requireRole } from "../auth/guard";
 import type { AuthCtx } from "../auth/service";
 import { noLlm, type LlmEngine } from "../llm/engine";
 import { buildDraft, createRequest, myRequests } from "./service";
 
-export const consultationRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; llm?: LlmEngine }> = async (app, { ctx, llm = noLlm }) => {
+export const consultationRoutes: RoutePlugin<{ ctx: AuthCtx; llm?: LlmEngine }> = async (app, { ctx, llm = noLlm }) => {
   const guard = requireRole(ctx.secret, ctx.now, "patient");
   const c = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({
     db: ctx.db,

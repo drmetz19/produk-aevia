@@ -1,4 +1,4 @@
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { Reply, Req } from "../../http/kernel";
 import { and, eq, isNull } from "drizzle-orm";
 import { SignJWT, jwtVerify } from "jose";
 import { API_AUDIENCE, OAUTH_TOKEN_TTL_SECONDS, SCOPES, type Scope } from "@aevia/core";
@@ -19,8 +19,8 @@ export interface Integration {
   scopes: string[];
 }
 
-declare module "fastify" {
-  interface FastifyRequest {
+declare module "../../http/kernel" {
+  interface Req<P, B, Q> {
     integration?: Integration;
   }
 }
@@ -67,7 +67,7 @@ async function resolve(d: IntegrationAuthDeps, token: string, actor: "api" | "mc
 
 /** preHandler integrasi: kunci API atau token OAuth → tenant dari kredensial; cakupan wajib per route; rate limit per kredensial. */
 export function requireScope(d: IntegrationAuthDeps, ...needed: Scope[]) {
-  return async (req: FastifyRequest, reply: FastifyReply) => {
+  return async (req: Req, reply: Reply) => {
     const h = req.headers.authorization;
     const token = h?.startsWith("Bearer ") ? h.slice(7).trim() : "";
     const who = token ? await resolve(d, token, req.headers["x-aevia-actor"] === "mcp" ? "mcp" : "api") : null;

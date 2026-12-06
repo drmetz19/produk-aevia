@@ -1,4 +1,4 @@
-import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import type { RoutePlugin } from "../../http/kernel";
 import { z } from "zod";
 import {
   patientPlanSchema,
@@ -19,7 +19,7 @@ import { consultationSummary, currentPlan, issueRx, listPlans, listPrescriptions
 
 const idParam = z.object({ id: z.uuid() });
 
-export const planRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; llm?: LlmEngine }> = async (app, { ctx, llm = noLlm }) => {
+export const planRoutes: RoutePlugin<{ ctx: AuthCtx; llm?: LlmEngine }> = async (app, { ctx, llm = noLlm }) => {
   // Resep dan rencana: hanya profesional (bukan admin klinik, Sovia/MCP/API, atau pasien).
   const pro = requireRole(ctx.secret, ctx.now, "professional");
   const patient = requireRole(ctx.secret, ctx.now, "patient");

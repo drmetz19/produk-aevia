@@ -1,10 +1,10 @@
-import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import type { RoutePlugin } from "../../http/kernel";
 import { z } from "zod";
 import { asc, eq } from "drizzle-orm";
 import { errorSchema, programListSchema } from "@aevia/core";
 import { findClinicBySlug, programs, type Db } from "@aevia/db";
 
-export const programRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }) => {
+export const programRoutes: RoutePlugin<{ db: Db }> = async (app, { db }) => {
   app.get(
     "/v1/clinics/:slug/programs",
     {

@@ -1,4 +1,4 @@
-import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import type { RoutePlugin } from "../../http/kernel";
 import { z } from "zod";
 import {
   otpRequestedSchema,
@@ -19,7 +19,7 @@ import { patientProfile, requestPatientOtp, requestStaffOtp, staffProfile, verif
 
 const slugParam = z.object({ slug: z.string().min(1).max(64) });
 
-export const authRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx }> = async (app, { ctx }) => {
+export const authRoutes: RoutePlugin<{ ctx: AuthCtx }> = async (app, { ctx }) => {
   app.post(
     "/v1/clinics/:slug/auth/otp",
     { schema: { params: slugParam, body: requestOtpSchema, response: { 200: otpRequestedSchema } } },

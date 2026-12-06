@@ -1,4 +1,4 @@
-# Sisa pekerjaan — AEVIA (per 2026-10-23)
+# Sisa pekerjaan — AEVIA (per 2026-10-23, diperbarui 2026-12-06)
 
 Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Vercel aevia-web/api/console), belum ada pasien sungguhan.
 
@@ -60,6 +60,50 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [ ] 33 foreign key tanpa indeks penutup (mayoritas `clinic_id`) — tambahkan bila query/hapus mulai lambat
 - [ ] 13 indeks "belum terpakai" — wajar karena belum ada trafik; tinjau ulang setelah 1–2 bulan pemakaian
 
+## I. Cabang + Form Cepat (2026-12-06)
+
+- [x] Migrasi `0019_branches_quick_form`: tabel `clinic_branches` + `quick_registrations` (RLS per klinik); cabang DrMetz otomatis dibuat: **DrMetz Bhayangkara**, **DrMetz Cibadak**, **DrMetz & Go (Online)**
+- [x] Web pasien `/c/drmetz/daftar` — Form Cepat tanpa login (pilih cabang, nama, WA, layanan, jadwal); tautan QR per cabang `/c/drmetz/daftar?cabang=bhayangkara&via=qr`
+- [x] Pendaftar otomatis jadi kontak CRM (dicocokkan lewat nomor WA, tag `cabang:<slug>`); pendaftaran ganda digabung
+- [x] Console → **Pendaftaran cabang**: filter per cabang/status, tombol WhatsApp, ubah status (lead CRM maju ke "contacted")
+- [x] Simulasi uji: `pnpm --filter @aevia/api simulasi:cabang [jumlah-per-cabang]` (database sementara, aman) + 6 tes otomatis
+- [x] Alamat sementara = nama cabang (keputusan dr. Metz 2026-12-06)
+- [x] Tampilan baru sesuai Brand Guideline AEVIA (navy/copper, DM Serif Display + Manrope, monogram AV, "Program by AEVIA") — console & web pasien
+- [x] Console: form singkat admin (cabang, nama, WhatsApp, keluhan) + tautan langsung per cabang (salin/buka/bagikan)
+- [x] Hasil analisa kulit (gambar/PDF ≤ 10 MB) dikirim langsung ke pendaftaran; migrasi 0020 sudah di Neon, uji R2 produksi lulus
+- [x] Hasil analisa tahap 1 (staf & dokter): kompres otomatis di browser (sisi terpanjang 2048 px, WebP), seri maks 10 foto/sesi, zoom 1–8× + geser, anotasi titik/area + tingkat, keterangan per foto, catatan dokter + rekomendasi (template per klinik di Pengaturan → Rekomendasi). Migrasi 0021 sudah di Neon
+- [x] Worker API versi tahap 1 sudah live di produksi (izin Dokter 2026-12-06, versi baadf92c)
+- [ ] Hasil analisa tahap 2: before–after (slider & berdampingan) antar tanggal
+- [x] Form Cepat: unggah ≤ 10 foto wajah langsung di form, atau QR otomatis untuk unggah dari HP/tablet tanpa login (berlaku 2 jam); tombol "QR unggah dari HP" juga di kartu pendaftar
+- [x] Migrasi `0022_upload_links` di Neon + Worker live (izin Dokter 2026-12-06, versi 749906c8)
+- [x] Fase 4 kode: console & web di Workers (OpenNext), lulus uji `wrangler dev`
+- [ ] Deploy `aevia-console` (console.aevia.biz.id) & `aevia-web` (aevia.biz.id, www) — izin Dokter sudah ada (2026-12-06), tapi deploy dari sesi Claude gagal: proxy sesi mengganti izin unggah aset Cloudflare (401). Jalur: Cloudflare Workers Builds (sambung repo GitHub di dashboard; root `apps/console` / `apps/web`, build `npx opennextjs-cloudflare build`, deploy `npx wrangler deploy`)
+- [ ] Setelah domain Cloudflare jalan: hapus/arsipkan project Vercel + `vercel.json`
+- [ ] Dokter coba QR di produksi: daftar pasien → "QR — unggah dari HP" → scan dengan HP
+- [ ] Tahap 3: pasien melihat hasil analisanya sendiri di member area (permintaan Dokter 2026-12-06)
+- [ ] Logo masing-masing klinik tampil di console & tampilan hasil analisa, berdampingan dengan "program by AEVIA"
+- [ ] Hapus pendaftaran uji "Uji Sistem AEVIA" (Cibadak) bersama akun uji sebelum go-live
+- [ ] Nomor WhatsApp, alamat lengkap, jam buka tiap cabang — tombol "Chat cabang" muncul setelah WA diisi
+- [x] Migrasi 0019, 0020 & 0021 sudah di Neon produksi
+- [x] Tautan langsung dokter per cabang: `/masuk?ke=/pendaftaran?cabang=<slug>` (setelah masuk langsung ke pendaftaran cabang itu)
+- [ ] Akun dokter sungguhan per cabang (peran profesional) menggantikan akun "Coba Admin …"
+- [ ] Cetak QR per cabang untuk meja resepsionis
+- [ ] (Lanjutan) kelola cabang dari console Pengaturan
+
+## J. Database Neon + hosting Cloudflare — PRD: plans/prd-ekosistem-neon.md
+
+- [x] Keputusan 2026-12-06: **semua database di Neon**, hosting Cloudflare (mengganti keputusan D1; fondasi D1 dihapus, ada di commit 9e2aedc)
+- [x] Dokter 2026-12-06: tidak pakai Vercel & Supabase lagi (entry Vercel API + driver Supabase Storage dihapus dari kode)
+- [~] Fase 1 database AEVIA di Neon: struktur siap, Hyperdrive tersambung; data uji DrMetz (3 cabang, 3 program, 2 akun uji password) sudah ada — sisa data asli (email staf sungguhan) dan hapus akun uji sebelum go-live
+- [x] Fase 2 API ke Workers: live di aevia-api.projectcuan15.workers.dev; health, OpenAPI, query Neon, Cron teruji di produksi (uji login OTP menunggu data DrMetz)
+- [~] Fase 3 R2 + Cron Triggers: kode siap, ikut deploy Fase 2
+- [ ] Fase 4 web/console/MCP ke Workers (OpenNext)
+- [ ] Fase 5 konektor KlinikSistem & BeautyCode · Fase 6 go-live, arsipkan Supabase & Vercel lama
+
 ## H. Di luar cakupan MVP (roadmap)
 
 Pembayaran/checkout · video call bawaan · analisis foto otomatis AI · modul Body Type · aplikasi native · penautan akun lintas klinik · Konektor.id · DrMetz Ecosystem
+- [ ] Dokter mencoba Ruang konsul (`/konsul`) di tablet ruang praktik setelah console tayang di Cloudflare; catat yang perlu diubah
+- [ ] QR dari alat skin analyzer: kode baca QR + tarik foto sudah ada (uji lokal lulus). Uji dengan QR alat asli; bila halaman alatnya dimuat lewat JavaScript, penarik foto perlu disesuaikan. Tautan dari QR juga belum disimpan di data pasien
+- [x] Produksi: migrasi 0023 di Neon + deploy API (tautan laporan, batas 30 foto), 2026-12-06
+- [ ] Penarik foto MoreMe AI+ (`share.metis.imoreme.com`): belum dicocokkan dengan halaman laporan asli (akses dari sesi kerja ditolak karena berisi data pasien). Uji dari console dengan QR asli

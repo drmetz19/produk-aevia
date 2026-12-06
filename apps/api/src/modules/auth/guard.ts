@@ -1,13 +1,13 @@
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { Reply, Req } from "../../http/kernel";
 import type { Role } from "@aevia/core";
 import { AuthError } from "./otp";
 import { verifyToken, type Principal } from "./tokens";
 
-declare module "fastify" {
-  interface FastifyRequest {
+declare module "../../http/kernel" {
+  interface Req<P, B, Q> {
     principal?: Principal;
   }
-  interface FastifyInstance {
+  interface Kernel {
     /** Dipasang di buildApp: false bila staf sudah dinonaktifkan (token lama langsung tidak berlaku). */
     isStaffActive?: (staffId: string, clinicId: string) => Promise<boolean>;
   }
@@ -17,7 +17,7 @@ export const SESSION_ENDED = "Sepertinya sesi Anda sudah berakhir. Silakan masuk
 export const FORBIDDEN = "Akun Anda tidak memiliki akses ke bagian ini.";
 
 export function requireRole(secret: Uint8Array, now: () => Date, ...roles: Role[]) {
-  return async (req: FastifyRequest, _reply: FastifyReply) => {
+  return async (req: Req, _reply: Reply) => {
     const h = req.headers.authorization;
     const token = h?.startsWith("Bearer ") ? h.slice(7) : undefined;
     const p = token ? await verifyToken(secret, token, now()) : null;

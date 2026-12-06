@@ -1,4 +1,4 @@
-import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import type { RoutePlugin } from "../../http/kernel";
 import { z } from "zod";
 import { answerBodySchema, assessmentStateSchema } from "@aevia/core";
 import { AuthError } from "../auth/otp";
@@ -8,7 +8,7 @@ import { completeAssessment, latestAssessment, latestCompleted, startAssessment,
 
 const idParam = z.object({ id: z.uuid() });
 
-export const assessmentRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx }> = async (app, { ctx }) => {
+export const assessmentRoutes: RoutePlugin<{ ctx: AuthCtx }> = async (app, { ctx }) => {
   const guard = requireRole(ctx.secret, ctx.now, "patient");
   const c = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({
     db: ctx.db,

@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, ClipboardList, Home, Palette, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { Building2, ClipboardList, Home, MapPin, Palette, Sparkles, Stethoscope, Users, type LucideIcon } from "lucide-react";
 
-const ICONS: Record<string, LucideIcon> = { home: Home, building: Building2, sparkles: Sparkles, clipboard: ClipboardList, palette: Palette, users: Users };
+const ICONS: Record<string, LucideIcon> = { home: Home, building: Building2, sparkles: Sparkles, clipboard: ClipboardList, palette: Palette, users: Users, mapPin: MapPin, stethoscope: Stethoscope };
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS };
 
-/** Navigasi utama console: item aktif latar cyan muda + teks cyan (desain terkunci). */
+/** Navigasi utama console di sidebar navy: item aktif pil ivory transparan + garis copper (desain terkunci). */
 export function SidebarNav({ items }: { items: NavItem[] }) {
   const path = usePathname();
   return (
@@ -27,9 +27,9 @@ export function SidebarNav({ items }: { items: NavItem[] }) {
             key={href}
             href={href}
             aria-current={on ? "page" : undefined}
-            className={`flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-base font-medium ${on ? "bg-[#ECFEFF] font-semibold text-copper" : "text-body hover:bg-sand"}`}
+            className={`relative flex min-h-11 shrink-0 items-center gap-3 whitespace-nowrap rounded-md px-3 py-2 text-[15px] font-medium transition-colors ${on ? "bg-white/10 font-semibold text-white md:before:absolute md:before:inset-y-2 md:before:-left-4 md:before:w-1 md:before:rounded-r md:before:bg-copper" : "text-white/70 hover:bg-white/5 hover:text-white"}`}
           >
-            <Icon aria-hidden="true" size={18} strokeWidth={1.75} />
+            <Icon aria-hidden="true" size={18} strokeWidth={1.75} className={on ? "text-copper-light" : ""} />
             {label}
           </Link>
         );

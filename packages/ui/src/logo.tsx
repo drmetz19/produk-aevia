@@ -1,61 +1,94 @@
 import { useId } from "react";
 
 /**
- * Logo Aevia Konsult (sumber: design/stitch/aevia-konsult-logo.svg), SVG inline.
- * Hanya untuk tampilan cobrand / console AEVIA — jangan dirender pada whitelabel.
+ * Logo AEVIA (Brand Identity Guideline v1.0, "The Continuous Path"): monogram pita ΛV — Λ navy lalu
+ * sapuan copper yang naik — dan wordmark "ΛEVIΛ" garis tipis berjarak lebar (A tanpa palang).
+ * SVG inline, tanpa berkas gambar. Untuk tampilan cobrand / console AEVIA dan baris "powered by AEVIA".
  */
 
-/** Mark lingkaran saja. `decorative`: sembunyikan dari pembaca layar (mis. bila teks "Aevia Konsult" ada di sebelahnya). */
-export function AeviaMark({ size = 32, decorative = false, className }: { size?: number; decorative?: boolean; className?: string }) {
+const NAVY = "#0B1F3A";
+const IVORY = "#F7F4EF";
+
+type Tone = "dark" | "light";
+
+/** Monogram ΛV. `tone="light"` untuk latar gelap (Λ jadi ivory). `decorative`: sembunyikan dari pembaca layar. */
+export function AeviaMark({ size = 32, decorative = false, tone = "dark", className }: { size?: number; decorative?: boolean; tone?: Tone; className?: string }) {
   const uid = useId().replace(/:/g, "");
-  const grad = `aevia-grad-${uid}`;
-  const soft = `aevia-soft-${uid}`;
+  const cu = `aevia-cu-${uid}`;
+  const nv = `aevia-nv-${uid}`;
+  const navyTop = tone === "light" ? "#FFFFFF" : "#1C3A63";
+  const navyEnd = tone === "light" ? IVORY : NAVY;
   return (
     <svg
       data-aevia-mark=""
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 96 96"
+      viewBox="0 0 64 48"
       width={size}
-      height={size}
+      height={Math.round(size * 0.75)}
       fill="none"
       className={className}
-      {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": "Aevia Konsult" })}
+      {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": "AEVIA" })}
     >
       <defs>
-        <linearGradient id={grad} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#0e7490" />
-          <stop offset="50%" stopColor="#06b6d4" />
-          <stop offset="100%" stopColor="#10b981" />
+        <linearGradient id={cu} x1="30" y1="44" x2="62" y2="6" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#8F5134" />
+          <stop offset="0.55" stopColor="#C9825A" />
+          <stop offset="1" stopColor="#EDB892" />
         </linearGradient>
-        <linearGradient id={soft} x1="0%" y1="100%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#0891b2" stopOpacity="0.15" />
-          <stop offset="100%" stopColor="#10b981" stopOpacity="0.3" />
+        <linearGradient id={nv} x1="4" y1="44" x2="30" y2="4" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor={navyEnd} />
+          <stop offset="1" stopColor={navyTop} />
         </linearGradient>
       </defs>
-      <circle cx="48" cy="48" r="44" fill={`url(#${soft})`} />
-      <path d="M48 16 C30 16 18 30 18 48 C18 66 30 80 48 80 C66 80 78 66 78 48" stroke={`url(#${grad})`} strokeWidth="4.5" strokeLinecap="round" />
-      <path d="M48 26 C36 26 28 36 28 48 C28 60 38 70 48 70 C58 70 68 60 68 48 C68 36 58 26 48 26 Z" stroke="#0e7490" strokeWidth="3" strokeDasharray="0.5 8" strokeLinecap="round" />
-      <path d="M48 34 L56 48 L48 62 L40 48 Z" fill={`url(#${grad})`} />
-      <circle cx="48" cy="48" r="3" fill="#ffffff" />
-      <circle cx="48" cy="18" r="2.5" fill="#10b981" />
-      <circle cx="78" cy="48" r="2.5" fill="#06b6d4" />
-      <circle cx="48" cy="78" r="2.5" fill="#0e7490" />
-      <circle cx="18" cy="48" r="2.5" fill="#0891b2" />
+      {/* Λ navy: kaki kiri naik, puncak membulat, turun ke lembah */}
+      <path d="M4 44 L19.5 9.5 Q22 4 24.5 9.5 L36.5 36" stroke={`url(#${nv})`} strokeWidth="8.5" strokeLinecap="round" strokeLinejoin="round" />
+      {/* sapuan copper: dari lembah naik melengkung ke kanan atas (V) */}
+      <path d="M30 22 Q36 44 42 41 Q47 38.5 60 6" stroke={`url(#${cu})`} strokeWidth="8.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
-/** Logo lengkap: mark + "AEVIA KONSULT". `tone="light"` untuk latar gelap. */
-export function AeviaLogo({ size = 36, tone = "dark", className = "" }: { size?: number; tone?: "dark" | "light"; className?: string }) {
-  const main = tone === "light" ? "text-white" : "text-navy";
-  const accent = tone === "light" ? "text-copper-light" : "text-copper";
+/** Wordmark "ΛEVIΛ" (garis tipis geometris, sesuai guideline). Tinggi = `height` px. */
+export function AeviaWordmark({ height = 16, color = NAVY, className }: { height?: number; color?: string; className?: string }) {
   return (
-    <span role="img" aria-label="Aevia Konsult" className={`inline-flex items-center gap-2 ${className}`}>
-      <AeviaMark size={size} decorative />
-      <span aria-hidden="true" className={`leading-none ${main}`} style={{ fontSize: Math.round(size * 0.5) }}>
-        <span className="font-bold tracking-[-0.03em]">AEVIA</span>{" "}
-        <span className={`font-light tracking-[0.04em] ${accent}`}>KONSULT</span>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 118 24" height={height} width={Math.round((height * 118) / 24)} fill="none" aria-hidden="true" className={className}>
+      <g stroke={color} strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter">
+        <path d="M1 23 L10 1.5 L19 23" />
+        <path d="M43 1.5 H30.5 V22.5 H43 M30.5 12 H41" />
+        <path d="M52 1.5 L61 22.5 L70 1.5" />
+        <path d="M82 1.5 V22.5" />
+        <path d="M98 23 L107 1.5 L116 23" />
+      </g>
+    </svg>
+  );
+}
+
+/** Logo lengkap horizontal: monogram + wordmark + sub-baris (mis. "CONSULT" atau tagline). `tone="light"` untuk latar gelap. */
+export function AeviaLogo({ size = 36, tone = "dark", sub = "CONSULT", className = "" }: { size?: number; tone?: Tone; sub?: string | null; className?: string }) {
+  const main = tone === "light" ? IVORY : NAVY;
+  const accent = tone === "light" ? "#E8B48F" : "#9A5A35";
+  return (
+    <span role="img" aria-label={sub ? `AEVIA ${sub}` : "AEVIA"} className={`inline-flex items-center gap-2.5 ${className}`}>
+      <AeviaMark size={size} tone={tone} decorative />
+      <span aria-hidden="true" className="flex flex-col">
+        <AeviaWordmark height={Math.round(size * 0.42)} color={main} />
+        {sub ? (
+          <span style={{ fontSize: Math.max(8, Math.round(size * 0.22)), letterSpacing: "0.34em", fontWeight: 600, color: accent, marginTop: Math.round(size * 0.12), lineHeight: 1 }}>{sub}</span>
+        ) : null}
       </span>
+    </span>
+  );
+}
+
+/** Co-branding kecil sesuai guideline: "powered by" di atas monogram + ΛEVIΛ. Brand klinik tetap identitas utama. */
+export function PoweredByAevia({ tone = "dark", label = "program by", className = "" }: { tone?: Tone; label?: string; className?: string }) {
+  const muted = tone === "light" ? "rgba(247,244,239,0.7)" : "#697386";
+  const main = tone === "light" ? IVORY : NAVY;
+  return (
+    <span role="img" aria-label={`${label} AEVIA`} className={`inline-flex items-center gap-1.5 ${className}`}>
+      <span aria-hidden="true" className="text-[10px] font-medium leading-none" style={{ color: muted }}>{label}</span>
+      <AeviaMark size={20} tone={tone} decorative />
+      <AeviaWordmark height={10} color={main} />
     </span>
   );
 }
