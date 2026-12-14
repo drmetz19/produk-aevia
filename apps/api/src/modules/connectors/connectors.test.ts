@@ -43,7 +43,12 @@ async function patient(slug: string, email: string) {
   const me = (await call("GET", `/v1/clinics/${slug}/me`, t)).json();
   return { token: t, id: me.id as string, email };
 }
-const rows = async <T>(q: ReturnType<typeof sql>) => ((await db.db.execute(q)) as unknown as { rows: T[] }).rows;
+const JSON_COLS = new Set(["after", "before", "payload", "config", "data", "result", "scopes", "events"]);
+const rows = async <T>(q: ReturnType<typeof sql>) =>
+  (await db.rows<Record<string, unknown>>(q)).map((r) => {
+    for (const k of Object.keys(r)) if (JSON_COLS.has(k) && typeof r[k] === "string") r[k] = JSON.parse(r[k] as string);
+    return r as T;
+  });
 const run = () => dispatchOnce({ db, now: () => clock, fetchFn: mock.fetch, encryptionKey: ENC });
 
 let adminA: string;
@@ -253,7 +258,7 @@ describe("KlinikSistem inbound: visits", () => {
     expect(r.statusCode).toBe(200);
     expect(r.json()).toEqual({ consultation_id: k.consultationId, status: "completed", payment_status: "paid", changed: true });
     expect(await status(k.consultationId)).toMatchObject({ status: "completed", payment_status: "paid" });
-    const ev = await rows<{ payload: { status: string } }>(sql`SELECT payload FROM events WHERE type = 'consultation.status_changed' AND payload->>'consultation_id' = ${k.consultationId}`);
+    const ev = await rows<{ payload: { status: string } }>(sql`SELECT payload FROM events WHERE type = 'consultation.status_changed' AND json_extract(payload, '$.consultation_id') = ${k.consultationId}`);
     expect(ev.map((e) => e.payload.status)).toEqual(["completed"]);
     const a = await rows<{ actor_type: string; action: string; after: { via: string } }>(sql`SELECT actor_type, action, after FROM audit_logs WHERE entity_id = ${k.consultationId} AND action = 'integration.kliniksistem.visit'`);
     expect(a).toHaveLength(1);
@@ -269,7 +274,7 @@ describe("KlinikSistem inbound: visits", () => {
     expect(rep.json().changed).toBe(true); // hasil pertama diputar ulang
     const noHdr = await visit(keyW, { booking_id: ref, status: "Completed", occurred_at: "2026-10-10T04:00:00Z" });
     expect(noHdr.json().changed).toBe(false);
-    const ev = await rows<{ n: string }>(sql`SELECT count(*)::text n FROM events WHERE type = 'consultation.status_changed' AND payload->>'consultation_id' = ${k.consultationId}`);
+    const ev = await rows<{ n: string }>(sql`SELECT cast(count(*) as text) n FROM events WHERE type = 'consultation.status_changed' AND json_extract(payload, '$.consultation_id') = ${k.consultationId}`);
     expect(ev[0]!.n).toBe("1");
   });
 
@@ -330,7 +335,7 @@ describe("BeautyCode inbound: tracker", () => {
     const r = await track(keyW, { aevia_patient_id: pat.id, ...reading });
     expect(r.statusCode).toBe(403);
     expect(r.json().error).toBe("consent_required");
-    const n = await rows<{ n: string }>(sql`SELECT count(*)::text n FROM external_context WHERE patient_id = ${pat.id}`);
+    const n = await rows<{ n: string }>(sql`SELECT cast(count(*) as text) n FROM external_context WHERE patient_id = ${pat.id}`);
     expect(n[0]!.n).toBe("0");
   });
 
@@ -353,7 +358,7 @@ describe("BeautyCode inbound: tracker", () => {
     expect(rep.json().id).toBe(r.json().id);
     const byEmail = await track(keyW, { email: pat.email.toUpperCase(), recorded_at: "2026-10-04T08:00:00Z", skin_barrier: 70, sleep_hours: 7, diet_triggers: ["gula"], raw: { catatan: "ok" } });
     expect(byEmail.statusCode).toBe(201);
-    const n = await rows<{ n: string }>(sql`SELECT count(*)::text n FROM external_context WHERE patient_id = ${pat.id}`);
+    const n = await rows<{ n: string }>(sql`SELECT cast(count(*) as text) n FROM external_context WHERE patient_id = ${pat.id}`);
     expect(n[0]!.n).toBe("2");
     const a = await rows<{ actor_type: string; after: { fields: string[] } }>(sql`SELECT actor_type, after FROM audit_logs WHERE entity = 'external_context' ORDER BY at, id`);
     expect(a).toHaveLength(2);

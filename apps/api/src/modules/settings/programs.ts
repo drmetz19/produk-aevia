@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { programInputSchema, type StaffProgram } from "@aevia/core";
 import { consultationRequests, programs, vouchers, writeAudit, type Db, type Tx } from "@aevia/db";
 import type { z } from "zod";
@@ -32,12 +32,12 @@ const slugify = (s: string) =>
   s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "program";
 
 export async function listPrograms(c: Ctx) {
-  return c.db.withTenant(c.clinicId, async (tx) => (await tx.select().from(programs).orderBy(asc(programs.sortOrder), asc(programs.createdAt))).map(view));
+  return c.db.withTenant(c.clinicId, async (tx) => (await tx.select().from(programs).where(eq(programs.clinicId, c.clinicId)).orderBy(asc(programs.sortOrder), asc(programs.createdAt))).map(view));
 }
 
 export async function createProgram(c: Ctx, body: Input) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const all = await tx.select({ slug: programs.slug, sort: programs.sortOrder }).from(programs);
+    const all = await tx.select({ slug: programs.slug, sort: programs.sortOrder }).from(programs).where(eq(programs.clinicId, c.clinicId));
     const taken = new Set(all.map((x) => x.slug));
     const base = slugify(body.name);
     let slug = base;
@@ -66,12 +66,12 @@ export async function createProgram(c: Ctx, body: Input) {
 
 export async function updateProgram(c: Ctx, id: string, body: Input) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const [before] = await tx.select().from(programs).where(eq(programs.id, id));
+    const [before] = await tx.select().from(programs).where(and(eq(programs.clinicId, c.clinicId), eq(programs.id, id)));
     if (!before) throw notFound();
     const [row] = await tx
       .update(programs)
       .set({ name: body.name, summary: body.summary, durationWeeks: body.duration_weeks, priceIdr: body.price_idr, priceMode: body.price_mode, access: body.access, includes: body.includes, active: body.active })
-      .where(eq(programs.id, id))
+      .where(and(eq(programs.clinicId, c.clinicId), eq(programs.id, id)))
       .returning();
     await audit(tx, c, id, "program.update", snap(before), snap(body));
     return view(row!);
@@ -80,13 +80,13 @@ export async function updateProgram(c: Ctx, id: string, body: Input) {
 
 export async function deleteProgram(c: Ctx, id: string) {
   await c.db.withTenant(c.clinicId, async (tx) => {
-    const [before] = await tx.select().from(programs).where(eq(programs.id, id));
+    const [before] = await tx.select().from(programs).where(and(eq(programs.clinicId, c.clinicId), eq(programs.id, id)));
     if (!before) throw notFound();
-    const [used] = await tx.select({ id: consultationRequests.id }).from(consultationRequests).where(eq(consultationRequests.programId, id)).limit(1);
+    const [used] = await tx.select({ id: consultationRequests.id }).from(consultationRequests).where(and(eq(consultationRequests.clinicId, c.clinicId), eq(consultationRequests.programId, id))).limit(1);
     if (used) throw new AuthError(409, "program_in_use", "Program ini sudah dipakai permintaan konsultasi, jadi tidak dapat dihapus. Nonaktifkan saja agar tidak tampil di katalog.");
-    const [hasVoucher] = await tx.select({ id: vouchers.id }).from(vouchers).where(eq(vouchers.programId, id)).limit(1);
+    const [hasVoucher] = await tx.select({ id: vouchers.id }).from(vouchers).where(and(eq(vouchers.clinicId, c.clinicId), eq(vouchers.programId, id))).limit(1);
     if (hasVoucher) throw new AuthError(409, "program_has_vouchers", "Program ini masih punya voucher, jadi tidak dapat dihapus. Nonaktifkan program atau vouchernya.");
-    await tx.delete(programs).where(eq(programs.id, id));
+    await tx.delete(programs).where(and(eq(programs.clinicId, c.clinicId), eq(programs.id, id)));
     await audit(tx, c, id, "program.delete", snap(before), null);
   });
 }

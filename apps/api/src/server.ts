@@ -1,10 +1,10 @@
-import { createDb, defaultPgliteDir, seed } from "@aevia/db";
+import { createDb, defaultD1Dir, seed } from "@aevia/db";
 import { buildApp } from "./app";
 
-const url = process.env.DATABASE_URL || undefined;
-const db = await createDb({ url, dataDir: url ? undefined : defaultPgliteDir() });
+// Dev lokal: D1 lewat Miniflare, disimpan di .data/d1 (atau D1_DIR). Produksi jalan di Worker (src/worker).
+const db = await createDb({ persistDir: defaultD1Dir() });
 await db.migrate();
-if (!url) await seed(db); // dev: PGlite selalu berisi klinik demo
+await seed(db); // dev: selalu berisi klinik demo (seed aman diulang)
 
 const app = await buildApp({ db });
 const port = Number(process.env.PORT ?? 4000);

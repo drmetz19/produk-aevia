@@ -1,0 +1,16 @@
+{
+  // Console staf Aevia (Next.js lewat OpenNext) di Cloudflare Workers.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "aevia-console",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "aevia-console" }],
+  "vars": {
+    "API_URL": "https://aevia-api.GANTI.workers.dev",
+    "API_PUBLIC_URL": "https://aevia-api.GANTI.workers.dev",
+    "PATIENT_WEB_URL": "https://aevia-web.GANTI.workers.dev"
+  },
+  "observability": { "enabled": true }
+}

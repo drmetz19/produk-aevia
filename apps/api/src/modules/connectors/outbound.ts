@@ -1,5 +1,5 @@
-import { and, eq, lte, sql } from "drizzle-orm";
-import { clinicConnectors, connectorDeliveries, consultationRequests, consultations, events, patients, programs, staff, type Db, type Tx } from "@aevia/db";
+import { and, eq, isNotNull, lte, sql } from "drizzle-orm";
+import { clinics, clinicConnectors, connectorDeliveries, consultationRequests, consultations, events, patients, programs, staff, type Db, type Tx } from "@aevia/db";
 import { decryptSecret } from "../integrations/crypto";
 import { MAX_ATTEMPTS, RETRY_DELAYS_MS, signBody } from "../integrations/sign";
 import type { DispatchDeps, DispatchResult } from "../integrations/dispatcher";
@@ -18,7 +18,7 @@ export interface KsConfig extends Record<string, unknown> {
 export const KS_EVENTS = (c: KsConfig) => (c.push_requested ? ["consultation.accepted", "consultation.requested"] : ["consultation.accepted"]);
 
 export async function fanOutConnectors(tx: Tx, clinicId: string, pending: { id: string; type: string }[], now: Date): Promise<void> {
-  const [con] = await tx.select().from(clinicConnectors).where(and(eq(clinicConnectors.kind, "kliniksistem")));
+  const [con] = await tx.select().from(clinicConnectors).where(and(eq(clinicConnectors.clinicId, clinicId), eq(clinicConnectors.kind, "kliniksistem")));
   const cfg = (con?.config ?? {}) as KsConfig;
   if (!con || !cfg.enabled || !cfg.base_url || !cfg.secret) return;
   const wanted = new Set(KS_EVENTS(cfg));
@@ -28,19 +28,19 @@ export async function fanOutConnectors(tx: Tx, clinicId: string, pending: { id: 
 }
 
 /** Kontrak payload booking (docs/integrasi/kliniksistem.md). Data kontak hanya dikirim ke sistem klinik itu sendiri. */
-export async function buildBooking(tx: Tx, ev: { id: string; type: string; payload: Record<string, unknown> }, clinicSlug: string) {
+export async function buildBooking(tx: Tx, clinicId: string, ev: { id: string; type: string; payload: Record<string, unknown> }, clinicSlug: string) {
   const p = ev.payload as { request_id?: string; consultation_id?: string; patient_id?: string };
-  const [req] = await tx.select().from(consultationRequests).where(eq(consultationRequests.id, String(p.request_id)));
+  const [req] = await tx.select().from(consultationRequests).where(and(eq(consultationRequests.clinicId, clinicId), eq(consultationRequests.id, String(p.request_id))));
   if (!req) return null;
-  const [pt] = await tx.select().from(patients).where(eq(patients.id, req.patientId));
-  const [pr] = await tx.select().from(programs).where(eq(programs.id, req.programId));
-  const [k] = await tx.select().from(consultations).where(eq(consultations.requestId, req.id));
-  const [prof] = k ? await tx.select().from(staff).where(eq(staff.id, k.professionalId)) : [];
+  const [pt] = await tx.select().from(patients).where(and(eq(patients.clinicId, clinicId), eq(patients.id, req.patientId)));
+  const [pr] = await tx.select().from(programs).where(and(eq(programs.clinicId, clinicId), eq(programs.id, req.programId)));
+  const [k] = await tx.select().from(consultations).where(and(eq(consultations.clinicId, clinicId), eq(consultations.requestId, req.id)));
+  const [prof] = k ? await tx.select().from(staff).where(and(eq(staff.clinicId, clinicId), eq(staff.id, k.professionalId))) : [];
   const prior = await tx
     .select({ ref: connectorDeliveries.externalRef })
     .from(connectorDeliveries)
-    .innerJoin(events, eq(events.id, connectorDeliveries.eventId))
-    .where(and(sql`${events.payload}->>'request_id' = ${req.id}`, sql`${connectorDeliveries.externalRef} is not null`))
+    .innerJoin(events, and(eq(events.id, connectorDeliveries.eventId), eq(events.clinicId, clinicId)))
+    .where(and(eq(connectorDeliveries.clinicId, clinicId), sql`json_extract(${events.payload}, '$.request_id') = ${req.id}`, isNotNull(connectorDeliveries.externalRef)))
     .limit(1);
   return {
     event: ev.type,
@@ -63,15 +63,15 @@ export async function attemptConnectorsDue(d: DispatchDeps, clinicId: string, re
     tx
       .update(connectorDeliveries)
       .set({ nextAttemptAt: new Date(now.getTime() + CLAIM_MS) })
-      .where(and(eq(connectorDeliveries.status, "pending"), lte(connectorDeliveries.nextAttemptAt, now)))
+      .where(and(eq(connectorDeliveries.clinicId, clinicId), eq(connectorDeliveries.status, "pending"), lte(connectorDeliveries.nextAttemptAt, now)))
       .returning(),
   );
   for (const dl of claimed) {
     const ctx = await d.db.withTenant(clinicId, async (tx) => {
-      const [con] = await tx.select().from(clinicConnectors).where(eq(clinicConnectors.id, dl.connectorId));
-      const [ev] = await tx.select().from(events).where(eq(events.id, dl.eventId));
-      const slug = (await tx.execute(sql`select slug from clinics where id = ${clinicId}`)) as unknown as { rows: { slug: string }[] };
-      return { con, ev, booking: con && ev ? await buildBooking(tx, ev, slug.rows[0]?.slug ?? "") : null };
+      const [con] = await tx.select().from(clinicConnectors).where(and(eq(clinicConnectors.clinicId, clinicId), eq(clinicConnectors.id, dl.connectorId)));
+      const [ev] = await tx.select().from(events).where(and(eq(events.clinicId, clinicId), eq(events.id, dl.eventId)));
+      const [cl] = await tx.select({ slug: clinics.slug }).from(clinics).where(eq(clinics.id, clinicId));
+      return { con, ev, booking: con && ev ? await buildBooking(tx, clinicId, ev, cl?.slug ?? "") : null };
     });
     res.attempted++;
     const attempts = dl.attempts + 1;
@@ -121,11 +121,11 @@ export async function attemptConnectorsDue(d: DispatchDeps, clinicId: string, re
       await tx
         .update(connectorDeliveries)
         .set({ status, attempts, lastStatusCode: code, lastError: status === "delivered" ? null : error, externalRef: ref, nextAttemptAt: next, deliveredAt: status === "delivered" ? d.now() : null })
-        .where(eq(connectorDeliveries.id, dl.id));
+        .where(and(eq(connectorDeliveries.clinicId, clinicId), eq(connectorDeliveries.id, dl.id)));
       if (status === "delivered" && ctx.con) {
-        await tx.update(clinicConnectors).set({ lastSyncAt: d.now() }).where(eq(clinicConnectors.id, ctx.con.id));
+        await tx.update(clinicConnectors).set({ lastSyncAt: d.now() }).where(and(eq(clinicConnectors.clinicId, clinicId), eq(clinicConnectors.id, ctx.con.id)));
         const kid = (ctx.ev?.payload as { consultation_id?: string } | undefined)?.consultation_id;
-        if (ref && kid) await tx.update(consultations).set({ externalRef: ref }).where(eq(consultations.id, kid));
+        if (ref && kid) await tx.update(consultations).set({ externalRef: ref }).where(and(eq(consultations.clinicId, clinicId), eq(consultations.id, kid)));
       }
     });
   }

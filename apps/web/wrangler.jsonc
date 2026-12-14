@@ -1,0 +1,15 @@
+{
+  // Web pasien Aevia (Next.js lewat OpenNext) di Cloudflare Workers.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "aevia-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "aevia-web" }],
+  "vars": {
+    "API_URL": "https://aevia-api.GANTI.workers.dev",
+    "PLATFORM_HOSTS": "aevia-web.GANTI.workers.dev,localhost"
+  },
+  "observability": { "enabled": true }
+}

@@ -63,7 +63,12 @@ async function patient(email: string, consent: boolean) {
   if (consent) await call("PUT", "/v1/me/consents", t, { scope: "external_context", granted: true });
   return { token: t, id: me.id as string, email };
 }
-const rows = async <T>(q: ReturnType<typeof sql>) => ((await db.db.execute(q)) as unknown as { rows: T[] }).rows;
+const JSON_COLS = new Set(["after", "before", "payload", "config", "data", "result", "scopes", "events"]);
+const rows = async <T>(q: ReturnType<typeof sql>) =>
+  (await db.rows<Record<string, unknown>>(q)).map((r) => {
+    for (const k of Object.keys(r)) if (JSON_COLS.has(k) && typeof r[k] === "string") r[k] = JSON.parse(r[k] as string);
+    return r as T;
+  });
 
 let admin: string;
 let pro: string;
@@ -124,7 +129,7 @@ describe("sinkron tarik Beauty Code", () => {
     bcData["siti.bc@contoh.test"] = [day("2026-10-07", { skinCondition: "baik", energy: 6 }), day("2026-10-08", { energy: 9 })];
     clock = new Date(clock.getTime() + 5 * 60_000);
     expect((await call("POST", "/v1/staff/connectors/beautycode/sync", admin)).json()).toMatchObject({ ok: true, days: 1 });
-    const [cnt] = await rows<{ n: number }>(sql`SELECT count(*)::int AS n FROM external_context WHERE patient_id = ${siti.id}`);
+    const [cnt] = await rows<{ n: number }>(sql`SELECT cast(count(*) as integer) AS n FROM external_context WHERE patient_id = ${siti.id}`);
     expect(cnt!.n).toBe(3);
     expect((await call("GET", `/v1/staff/patients/${siti.id}`, pro)).json().external_context.beautycode.energy).toBe(9);
   });

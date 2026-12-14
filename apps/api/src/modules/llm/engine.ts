@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { polishNarrative, formatDateId, type LLMProvider, type LlmPurpose, type PatientPlan, type Prep, type PolishResult } from "@aevia/core";
 import { clinics, llmCalls, type Db } from "@aevia/db";
 import { resolveModel } from "./claude";
@@ -106,8 +106,7 @@ export const noLlm: LlmEngine = { polishPrep: async (_c, p) => p, polishPlan: as
 export async function llmUsage30d(db: Db, clinicId: string, now: Date) {
   const since = new Date(now.getTime() - 30 * 86_400_000);
   return db.withTenant(clinicId, async (tx) => {
-    const rows = await tx.select().from(llmCalls).where(and(eq(llmCalls.clinicId, clinicId)));
-    const mine = rows.filter((r) => r.createdAt >= since);
+    const mine = await tx.select().from(llmCalls).where(and(eq(llmCalls.clinicId, clinicId), gte(llmCalls.createdAt, since)));
     return {
       calls_30d: mine.length,
       fallbacks_30d: mine.filter((r) => r.fallback).length,

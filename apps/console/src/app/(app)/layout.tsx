@@ -17,7 +17,11 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           { href: "/admin/klinik", label: "Klinik", icon: "building" },
           { href: "/admin/asisten", label: "Nama asisten", icon: "sparkles" },
         ]
-      : [{ href: "/antrean", label: "Antrean", icon: "clipboard" }]),
+      : [
+          { href: "/pasien-baru", label: "Pasien baru", icon: "userPlus" },
+          { href: "/ruang-konsul", label: "Ruang konsul", icon: "stethoscope" },
+          { href: "/antrean", label: "Antrean", icon: "clipboard" },
+        ]),
     ...(me.role === "clinic_admin"
       ? [
           { href: "/pengaturan/brand", label: "Pengaturan", icon: "palette" },

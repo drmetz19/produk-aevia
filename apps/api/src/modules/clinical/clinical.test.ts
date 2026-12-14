@@ -82,14 +82,25 @@ describe("SOAP + audit", () => {
     expect(soap[0]).toMatchObject({ actor_type: "staff", actor_name: "dr. Metz", at: clock.toISOString() });
   });
 
-  it("audit tidak bisa diubah atau dihapus oleh aevia_app", async () => {
+  it("audit tidak bisa diubah atau dihapus (trigger D1) dan penjaga tenant menolak kueri tanpa clinic_id", async () => {
     const { sql } = await import("drizzle-orm");
-    await expect(
-      db.withTenant("00000000-0000-0000-0000-000000000000", (tx) => tx.execute(sql`DELETE FROM audit_logs`)),
-    ).rejects.toThrow();
-    await expect(
-      db.withTenant("00000000-0000-0000-0000-000000000000", (tx) => tx.execute(sql`UPDATE audit_logs SET action = 'x'`)),
-    ).rejects.toThrow();
+    const { auditLogs, writeAudit } = await import("@aevia/db");
+    const clinicId = (await db.rows<{ id: string }>(sql`SELECT id FROM clinics LIMIT 1`))[0]!.id;
+    await db.withTenant(clinicId, (tx) => writeAudit(tx, { clinicId, actorType: "system", actorId: null, entity: "test", entityId: clinicId, action: "test.seed" }));
+    const n = (await db.rows<{ n: number }>(sql`SELECT count(*) AS n FROM audit_logs`))[0]!.n;
+    expect(n).toBeGreaterThan(0);
+    const err = async (p: Promise<unknown>) => {
+      try {
+        await p;
+      } catch (e) {
+        return String((e as { cause?: unknown }).cause ?? e) + String(e);
+      }
+      return "lolos";
+    };
+    expect(await err(db.db.run(sql`DELETE FROM audit_logs`))).toMatch(/tidak dapat dihapus/);
+    expect(await err(db.db.run(sql`UPDATE audit_logs SET action = 'x'`))).toMatch(/tidak dapat diubah/);
+    await expect(db.withTenant("00000000-0000-0000-0000-000000000000", (tx) => tx.select().from(auditLogs))).rejects.toThrow(/clinic_id/);
+    expect((await db.rows<{ n: number }>(sql`SELECT count(*) AS n FROM audit_logs`))[0]!.n).toBe(n);
   });
 });
 

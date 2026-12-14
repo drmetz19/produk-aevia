@@ -9,7 +9,7 @@ import { createDb, seed, type Db } from "@aevia/db";
 import { buildApp } from "../../app";
 import { createLocalStorage } from "../../storage";
 import { dispatchOnce, MAX_ATTEMPTS, RETRY_DELAYS_MS } from "./dispatcher";
-import { decryptSecret, encryptSecret, reencryptWebhookSecrets, resolveEncryptionKey } from "./crypto";
+import { decryptSecret, encryptSecret, resolveEncryptionKey } from "./crypto";
 
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
@@ -58,7 +58,12 @@ async function patient(slug: string, email: string) {
 }
 const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, token: string | null, payload?: object, a = app) =>
   a.inject({ method, url, payload, headers: token ? { authorization: `Bearer ${token}` } : {} });
-const rows = async <T>(q: ReturnType<typeof sql>) => ((await db.db.execute(q)) as unknown as { rows: T[] }).rows;
+const JSON_COLS = new Set(["after", "before", "payload", "config", "data", "result", "scopes", "events"]);
+const rows = async <T>(q: ReturnType<typeof sql>) =>
+  (await db.rows<Record<string, unknown>>(q)).map((r) => {
+    for (const k of Object.keys(r)) if (JSON_COLS.has(k) && typeof r[k] === "string") r[k] = JSON.parse(r[k] as string);
+    return r as T;
+  });
 
 let adminA: string; // drmetz
 let adminB: string; // demo-partner
@@ -206,16 +211,16 @@ describe("tulis terbatas", () => {
     expect((await call("POST", "/v1/integrations/consultation-requests", keyAll, { patient_id: patA.id, program_id: progs[0].id })).statusCode).toBe(409);
     const mine = (await call("GET", "/v1/consultation-requests/mine", patA.token)).json();
     expect(JSON.stringify(mine)).toContain("Tidur lebih baik");
-    const ev = await rows<{ type: string }>(sql`SELECT type FROM events WHERE payload->>'request_id' = ${r.json().id}`);
+    const ev = await rows<{ type: string }>(sql`SELECT type FROM events WHERE json_extract(payload, '$.request_id') = ${r.json().id}`);
     expect(ev.map((e) => e.type)).toEqual(["consultation.requested"]);
     const a = await rows<{ action: string; actor_type: string }>(sql`SELECT action, actor_type FROM audit_logs WHERE entity_id = ${r.json().id}`);
     expect(a).toEqual([{ action: "integration.consultation_request.create", actor_type: "api" }]);
   });
 
   it("setiap panggilan baca tercatat (actor api:<prefix>); panggilan ditolak karena cakupan juga tercatat", async () => {
-    const before = await rows<{ n: string }>(sql`SELECT count(*)::text AS n FROM audit_logs WHERE actor_type = 'api' AND action LIKE 'integration.read.%'`);
+    const before = await rows<{ n: string }>(sql`SELECT cast(count(*) as text) AS n FROM audit_logs WHERE actor_type = 'api' AND action LIKE 'integration.read.%'`);
     await call("GET", `/v1/integrations/patients/${patA.id}/summary`, keyAll);
-    const after = await rows<{ n: string }>(sql`SELECT count(*)::text AS n FROM audit_logs WHERE actor_type = 'api' AND action LIKE 'integration.read.%'`);
+    const after = await rows<{ n: string }>(sql`SELECT cast(count(*) as text) AS n FROM audit_logs WHERE actor_type = 'api' AND action LIKE 'integration.read.%'`);
     expect(Number(after[0]!.n)).toBe(Number(before[0]!.n) + 1);
     const denied = await rows<{ after: { missing_scopes: string[] } }>(sql`SELECT after FROM audit_logs WHERE action = 'integration.denied' LIMIT 1`);
     expect(denied[0]!.after.missing_scopes).toEqual(["read:patients"]);
@@ -443,24 +448,6 @@ describe("rahasia webhook terenkripsi at-rest", () => {
     expect(t.status).toBe("delivered");
     const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(hits.at(-1)!.headers["x-aevia-signature"]!)!;
     expect(createHmac("sha256", w.secret).update(`${m[1]}.${hits.at(-1)!.body}`).digest("hex")).toBe(m[2]);
-  });
-  it("migrasi: rahasia lama yang polos dienkripsi ulang (idempoten) dan tetap dipakai menandatangani", async () => {
-    const w = (await call("POST", "/v1/staff/integrations/webhooks", adminA, { url: "https://contoh.id/legacy", events: ["*"] })).json();
-    await db.db.execute(sql`UPDATE webhook_endpoints SET secret = 'whsec_lama_polos' WHERE id = ${w.id}`);
-    // dispatcher menoleransi nilai lama sebelum migrasi
-    hits.length = 0;
-    const t1 = (await call("POST", `/v1/staff/integrations/webhooks/${w.id}/test`, adminA)).json();
-    expect(t1.status).toBe("delivered");
-    const sig = (h: Call, s: string) => createHmac("sha256", s).update(`${/t=(\d+)/.exec(h.headers["x-aevia-signature"]!)![1]}.${h.body}`).digest("hex");
-    expect(hits.at(-1)!.headers["x-aevia-signature"]).toContain(sig(hits.at(-1)!, "whsec_lama_polos"));
-    expect(await reencryptWebhookSecrets(db, ENC)).toBe(1);
-    expect(await reencryptWebhookSecrets(db, ENC)).toBe(0);
-    const [r] = await rows<{ secret: string }>(sql`SELECT secret FROM webhook_endpoints WHERE id = ${w.id}`);
-    expect(r!.secret).toMatch(/^enc:v1:/);
-    expect(decryptSecret(r!.secret, ENC)).toBe("whsec_lama_polos");
-    hits.length = 0;
-    await call("POST", `/v1/staff/integrations/webhooks/${w.id}/test`, adminA);
-    expect(hits.at(-1)!.headers["x-aevia-signature"]).toContain(sig(hits.at(-1)!, "whsec_lama_polos"));
   });
   it("ENCRYPTION_KEY: hex 64 atau base64 32 byte diterima; panjang salah ditolak", () => {
     expect(resolveEncryptionKey("ab".repeat(32))).toHaveLength(32);

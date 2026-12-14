@@ -21,6 +21,7 @@ import { assessmentRoutes } from "./modules/assessments/routes";
 import { programRoutes } from "./modules/programs/routes";
 import { consultationRoutes } from "./modules/consultations/routes";
 import { staffRoutes } from "./modules/staff/routes";
+import { crmStaffRoutes } from "./modules/crm/staff-routes";
 import { clinicalRoutes } from "./modules/clinical/routes";
 import { storageFromEnv, type StorageProvider } from "./storage";
 import { planRoutes } from "./modules/plans/routes";
@@ -28,7 +29,7 @@ import { progressRoutes } from "./modules/progress/routes";
 import { settingsRoutes } from "./modules/settings/routes";
 import { isStaffActive } from "./modules/settings/team";
 import { consentRoutes } from "./modules/consents/routes";
-import { reencryptWebhookSecrets, resolveEncryptionKey } from "./modules/integrations/crypto";
+import { resolveEncryptionKey } from "./modules/integrations/crypto";
 import { ClaudeProvider } from "./modules/llm/claude";
 import { createLlmEngine } from "./modules/llm/engine";
 import { integrationRoutes } from "./modules/integrations/routes";
@@ -57,19 +58,23 @@ export interface AppDeps {
   llmTimeoutMs?: number;
   /** Log alasan fallback LLM (default: console.warn kecuali test). */
   llmLog?: (msg: string) => void;
+  /** Halaman Swagger UI di /docs (butuh berkas statis dari disk). Cloudflare Workers mematikannya; /v1/openapi.json tetap ada. */
+  swaggerUi?: boolean;
+  /** Batas waktu pemuatan plugin Fastify (ms). Worker memakai 0 (tanpa batas): jam di Workers tidak berjalan selama CPU sibuk. */
+  pluginTimeout?: number;
+  /** Migrasi data saat start (enkripsi ulang rahasia webhook lama). Worker mematikannya: tidak boleh ada I/O sebelum permintaan pertama. */
 }
 
 const isTestEnv = () => process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
 
 /** Dipakai server lokal dan (nanti) Vercel Function: tidak membuka port di sini. */
-export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog }: AppDeps) {
+export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog, swaggerUi: withSwaggerUi = true, pluginTimeout }: AppDeps) {
   const ctx = { db, secret: resolveSecret(jwtSecret), sender: otpSender, now, consoleUrl: consoleUrl ?? consoleUrlFromEnv() };
   const encKey = encryptionKey ?? resolveEncryptionKey();
-  await reencryptWebhookSecrets(db, encKey); // migrasi data idempoten: rahasia webhook lama → terenkripsi
   const provider = llmProvider ?? (anthropicApiKey && !isTestEnv() ? new ClaudeProvider(anthropicApiKey) : undefined);
   const llm = createLlmEngine({ db, provider, now, timeoutMs: llmTimeoutMs, log: llmLog ?? (isTestEnv() ? undefined : (m) => console.warn(m)) });
   const files = storage ?? storageFromEnv(ctx.secret);
-  const app = Fastify({ logger: false }).withTypeProvider<ZodTypeProvider>();
+  const app = Fastify({ logger: false, ...(pluginTimeout !== undefined ? { pluginTimeout } : {}) }).withTypeProvider<ZodTypeProvider>();
   app.decorate("isStaffActive", (staffId: string, clinicId: string) => isStaffActive(db, staffId, clinicId));
   // Body JSON kosong (content-type JSON tanpa isi) diperlakukan sebagai tanpa body, bukan 400.
   // Klien lama dan integrasi sering mengirim header ini pada POST tanpa payload.
@@ -96,7 +101,10 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
       return reply.code(err.status).send({ error: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) });
     }
     if (hasZodFastifySchemaValidationErrors(err) || err.validation || err.statusCode === 400) {
-      return reply.code(400).send({ error: "bad_request", message: "Ada bagian yang belum terisi atau belum sesuai. Mohon periksa kembali." });
+      // Pesan per isian (dari skema zod, sudah dalam Bahasa Indonesia) supaya form bisa menunjukkan apa yang perlu dibetulkan.
+      const v = Array.isArray(err.validation) ? (err.validation as { message?: string }[]) : [];
+      const problems = [...new Set(v.map((x) => x.message).filter((m): m is string => !!m && !/^(Invalid|Expected|Too)/.test(m)))].slice(0, 5);
+      return reply.code(400).send({ error: "bad_request", message: "Ada bagian yang belum terisi atau belum sesuai. Mohon periksa kembali.", ...(problems.length ? { details: { problems } } : {}) });
     }
     return reply.code(err.statusCode ?? 500).send({
       error: "server_error",
@@ -135,7 +143,7 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
       return r;
     },
   });
-  await app.register(swaggerUi, { routePrefix: "/docs", staticCSP: true, ...(process.env.SWAGGER_UI_STATIC_DIR ? { baseDir: process.env.SWAGGER_UI_STATIC_DIR } : {}), uiConfig: { docExpansion: "list", deepLinking: false } });
+  if (withSwaggerUi) await app.register(swaggerUi, { routePrefix: "/docs", staticCSP: true, ...(process.env.SWAGGER_UI_STATIC_DIR ? { baseDir: process.env.SWAGGER_UI_STATIC_DIR } : {}), uiConfig: { docExpansion: "list", deepLinking: false } });
 
   app.get("/health", async () => ({ status: "ok" }));
   app.get("/v1/openapi.json", { schema: { hide: true } }, async () => app.swagger());
@@ -146,6 +154,7 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
   await app.register(programRoutes, { db });
   await app.register(consultationRoutes, { ctx, llm });
   await app.register(staffRoutes, { ctx });
+  await app.register(crmStaffRoutes, { ctx });
   await app.register(clinicalRoutes, { ctx, storage: files });
   await app.register(planRoutes, { ctx, llm });
   await app.register(settingsRoutes, { ctx, storage: files, llmAvailable: () => Boolean(provider || anthropicApiKey) });

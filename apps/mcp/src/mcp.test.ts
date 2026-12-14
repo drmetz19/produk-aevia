@@ -39,7 +39,9 @@ async function patient(slug: string, email: string) {
   const me = (await app.inject({ url: `/v1/clinics/${slug}/me`, headers: { authorization: `Bearer ${t}` } })).json();
   return { token: t, id: me.id as string };
 }
-const rows = async <T>(q: ReturnType<typeof sql>) => ((await db.db.execute(q)) as unknown as { rows: T[] }).rows;
+// Kolom JSON (after) tersimpan sebagai teks di D1 → di-parse supaya bentuknya sama seperti sebelumnya.
+const rows = async <T>(q: ReturnType<typeof sql>) =>
+  (await db.rows<Record<string, unknown>>(q)).map((r) => ({ ...r, ...(typeof r.after === "string" ? { after: JSON.parse(r.after) } : {}) })) as T[];
 const ALL = ["read:patients", "read:progress", "read:plans", "write:reminders", "write:consultation_requests"];
 const mkKey = async (adminToken: string, scopes: string[], name = "MCP") => (await post("/v1/staff/integrations/api-keys", adminToken, { name, scopes })).json() as { id: string; secret: string; prefix: string };
 
@@ -253,7 +255,7 @@ describe("Streamable HTTP", () => {
     expect(own.isError).toBeFalsy();
     const other = await c.callTool({ name: "get_patient_summary", arguments: { patient_id: patB.id } });
     expect(other.isError).toBe(true);
-    const a = await rows<{ actor_type: string }>(sql`SELECT actor_type FROM audit_logs WHERE actor_id = ${keyA.id} AND action = 'integration.read.summary' AND after->>'via' LIKE 'mcp:%'`);
+    const a = await rows<{ actor_type: string }>(sql`SELECT actor_type FROM audit_logs WHERE actor_id = ${keyA.id} AND action = 'integration.read.summary' AND json_extract(after, '$.via') LIKE 'mcp:%'`);
     expect(a.length).toBeGreaterThan(0);
     await c.close();
   });

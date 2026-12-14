@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { LEAD_STAGES, LEAD_STAGE_INFO, normalizePhone } from "@aevia/core";
-import { createDb, events, seed, type Db } from "@aevia/db";
+import { createDb, emitEvent, seed, type Db } from "@aevia/db";
 import type { MailMessage } from "../auth/otp-sender";
 import { buildApp } from "../../app";
 import { minimalPayload } from "../integrations/dispatcher";
@@ -13,7 +13,7 @@ const tick = (min = 1) => (clock = new Date(clock.getTime() + min * 60_000));
 const sent: { email: string; code: string }[] = [];
 const code = (e: string) => [...sent].reverse().find((m) => m.email === e)!.code;
 
-// PGlite (WASM) bisa lambat dimulai di mesin CI kecil.
+// Miniflare (D1 lokal) bisa lambat dimulai di mesin CI kecil.
 beforeAll(async () => {
   db = await createDb();
   await db.migrate();
@@ -27,7 +27,7 @@ afterAll(async () => {
 
 const call = (method: "GET" | "POST" | "PATCH" | "DELETE", url: string, token: string | null, payload?: object) =>
   app.inject({ method, url, payload, headers: token ? { authorization: `Bearer ${token}` } : {} });
-const rows = async <T>(q: ReturnType<typeof sql>) => ((await db.db.execute(q)) as unknown as { rows: T[] }).rows;
+const rows = <T = Record<string, unknown>>(q: ReturnType<typeof sql>) => db.rows<T>(q);
 
 async function staffToken(email: string) {
   await app.inject({ method: "POST", url: "/v1/staff/auth/otp", payload: { email } });
@@ -71,14 +71,13 @@ describe("normalisasi telepon", () => {
 });
 
 describe("katalog fase & cakupan", () => {
-  it("katalog fase sama urutannya dengan fungsi SQL; kredensial apa pun boleh membaca", async () => {
+  it("katalog fase urut sesuai rank (lost = 0, funnel 1..n); kredensial apa pun boleh membaca", async () => {
     const r = await call("GET", "/v1/integrations/lead-stages", readOnly);
     expect(r.statusCode).toBe(200);
     expect(r.json().stages.map((s: { stage: string }) => s.stage)).toEqual([...LEAD_STAGES]);
-    for (const s of LEAD_STAGES) {
-      const [x] = await rows<{ r: number }>(sql`SELECT aevia_lead_stage_rank(${s}) AS r`);
-      expect(x!.r, s).toBe(LEAD_STAGE_INFO[s].rank);
-    }
+    const funnelStages = LEAD_STAGES.filter((s) => s !== "lost");
+    funnelStages.forEach((s, i) => expect(LEAD_STAGE_INFO[s].rank, s).toBe(i + 1));
+    expect(LEAD_STAGE_INFO.lost.rank).toBe(0);
   });
 
   it("tanpa read/write:contacts → 403; token staf/tanpa kredensial → 401", async () => {
@@ -103,9 +102,9 @@ describe("kontak: upsert, ubah, hapus", () => {
     expect(again.statusCode).toBe(200);
     expect(again.json()).toMatchObject({ created: false, contact: { id: c.id, email: "rina@contoh.test", value_idr: 3_500_000, phone: "6281211112222", stage: "new" } });
     expect(await stagesOf(crmA, c.id)).toEqual(["new"]);
-    const ev = await rows<{ type: string }>(sql`SELECT type FROM events WHERE payload->>'contact_id' = ${c.id} ORDER BY created_at`);
+    const ev = await rows<{ type: string }>(sql`SELECT type FROM events WHERE json_extract(payload, '$.contact_id') = ${c.id} ORDER BY created_at, rowid`);
     expect(ev.map((e) => e.type)).toEqual(["contact.created", "contact.updated"]);
-    const au = await rows<{ action: string; after: { via: string } }>(sql`SELECT action, after FROM audit_logs WHERE entity_id = ${c.id} ORDER BY at, id`);
+    const au = (await rows<{ action: string; after: string }>(sql`SELECT action, after FROM audit_logs WHERE entity_id = ${c.id} ORDER BY at, id`)).map((a) => ({ action: a.action, after: JSON.parse(a.after) as { via: string } }));
     expect(au.map((a) => a.action).filter((x) => !x.includes(".read")).sort()).toEqual(["integration.contact.create", "integration.contact.update"]);
     expect(au.every((a) => a.after.via.startsWith("api:aev_live_"))).toBe(true);
     expect(JSON.stringify(au)).not.toContain("rina@contoh.test");
@@ -172,9 +171,9 @@ describe("fase lead mengikuti perjalanan pasien", () => {
 
     tick();
     // status kunjungan dari KlinikSistem (no_show tidak memajukan; completed → consulted)
-    await db.ownerTx(clinicA, (tx) => tx.insert(events).values({ clinicId: clinicA, type: "consultation.status_changed", payload: { consultation_id: consultationId, patient_id: pt.id, status: "no_show" }, createdAt: clock }));
+    await db.ownerTx(clinicA, (tx) => emitEvent(tx, { clinicId: clinicA, type: "consultation.status_changed", payload: { consultation_id: consultationId, patient_id: pt.id, status: "no_show" }, createdAt: clock }));
     expect((await call("GET", `/v1/integrations/contacts/${c.id}`, crmA)).json().stage).toBe("consultation_scheduled");
-    await db.ownerTx(clinicA, (tx) => tx.insert(events).values({ clinicId: clinicA, type: "consultation.status_changed", payload: { consultation_id: consultationId, patient_id: pt.id, status: "completed" }, createdAt: clock }));
+    await db.ownerTx(clinicA, (tx) => emitEvent(tx, { clinicId: clinicA, type: "consultation.status_changed", payload: { consultation_id: consultationId, patient_id: pt.id, status: "completed" }, createdAt: clock }));
     expect((await call("GET", `/v1/integrations/contacts/${c.id}`, crmA)).json().stage).toBe("consulted");
 
     tick();
@@ -200,12 +199,12 @@ describe("fase lead mengikuti perjalanan pasien", () => {
     expect(hist.at(-1).trigger).toBe("plan.approved");
 
     // webhook contact.stage_changed: payload minimal (tanpa email/nama)
-    const [last] = await rows<{ payload: Record<string, unknown> }>(sql`SELECT payload FROM events WHERE type = 'contact.stage_changed' AND payload->>'contact_id' = ${c.id} ORDER BY created_at DESC LIMIT 1`);
-    expect(minimalPayload(last!.payload)).toEqual({ contact_id: c.id, patient_id: pt.id, stage: "won", previous_stage: "consulted", mode: "auto" });
+    const [last] = await rows<{ payload: string }>(sql`SELECT payload FROM events WHERE type = 'contact.stage_changed' AND json_extract(payload, '$.contact_id') = ${c.id} ORDER BY created_at DESC, rowid DESC LIMIT 1`);
+    expect(minimalPayload(JSON.parse(last!.payload) as Record<string, unknown>)).toEqual({ contact_id: c.id, patient_id: pt.id, stage: "won", previous_stage: "consulted", mode: "auto" });
 
     // otomatis tidak pernah mundur
     tick();
-    await db.ownerTx(clinicA, (tx) => tx.insert(events).values({ clinicId: clinicA, type: "assessment.completed", payload: { assessment_id: crypto.randomUUID(), patient_id: pt.id }, createdAt: clock }));
+    await db.ownerTx(clinicA, (tx) => emitEvent(tx, { clinicId: clinicA, type: "assessment.completed", payload: { assessment_id: crypto.randomUUID(), patient_id: pt.id }, createdAt: clock }));
     expect((await call("GET", `/v1/integrations/contacts/${c.id}`, crmA)).json().stage).toBe("won");
 
     // lost (manual) → aktivitas pasien membuka kembali ke fase tertinggi yang terbukti
@@ -213,7 +212,7 @@ describe("fase lead mengikuti perjalanan pasien", () => {
     const lost = (await call("POST", `/v1/integrations/contacts/${c.id}/stage`, crmA, { stage: "lost", lost_reason: "Pindah kota" })).json();
     expect(lost).toMatchObject({ stage: "lost", lost_reason: "Pindah kota", sales_phase: "closed_lost" });
     tick();
-    await db.ownerTx(clinicA, (tx) => tx.insert(events).values({ clinicId: clinicA, type: "assessment.completed", payload: { assessment_id: crypto.randomUUID(), patient_id: pt.id }, createdAt: clock }));
+    await db.ownerTx(clinicA, (tx) => emitEvent(tx, { clinicId: clinicA, type: "assessment.completed", payload: { assessment_id: crypto.randomUUID(), patient_id: pt.id }, createdAt: clock }));
     expect((await call("GET", `/v1/integrations/contacts/${c.id}`, crmA)).json()).toMatchObject({ stage: "won", lost_reason: null });
 
     // kontak tertaut pasien tidak dapat dihapus
@@ -225,7 +224,7 @@ describe("fase lead mengikuti perjalanan pasien", () => {
     const list = (await call("GET", "/v1/integrations/contacts?q=mandiri", crmA)).json().contacts;
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ patient_id: pt.id, email: "mandiri@contoh.test", source: "aevia", stage: "registered" });
-    const ev = await rows<{ type: string }>(sql`SELECT type FROM events WHERE type = 'contact.created' AND payload->>'patient_id' = ${pt.id}`);
+    const ev = await rows<{ type: string }>(sql`SELECT type FROM events WHERE type = 'contact.created' AND json_extract(payload, '$.patient_id') = ${pt.id}`);
     expect(ev).toHaveLength(1);
     // CRM kemudian upsert email yang sama → kontak yang sama diperkaya, fase tetap
     const up = await call("POST", "/v1/integrations/contacts", crmA, { email: "mandiri@contoh.test", phone: "081355556666", external_source: "konektor", external_ref: "L-777" });
@@ -235,7 +234,7 @@ describe("fase lead mengikuti perjalanan pasien", () => {
 
   it("pasien tanpa kontak (mis. data lama) dibuatkan kontak dengan fase dari data saat event berikutnya", async () => {
     const pt = await patient("drmetz", "lama@contoh.test");
-    await db.ownerTx(clinicA, (tx) => tx.execute(sql`DELETE FROM contacts WHERE patient_id = ${pt.id}`));
+    await db.db.run(sql`DELETE FROM contacts WHERE patient_id = ${pt.id}`);
     const programs = (await app.inject("/v1/clinics/drmetz/programs")).json().programs;
     await call("POST", "/v1/consultation-requests", pt.token, { program_id: programs[0].id, prep: { tujuan: "t", keluhan: "", pertanyaan: [], konteks_assessment: "" } });
     const [c] = (await call("GET", "/v1/integrations/contacts?q=lama%40contoh", crmA)).json().contacts;
