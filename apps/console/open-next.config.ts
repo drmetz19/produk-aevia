@@ -1,4 +1,4 @@
 import { defineCloudflareConfig } from "@opennextjs/cloudflare";
 
-// Next.js di Cloudflare Workers lewat OpenNext (Fase 4). Tanpa cache inkremental: halaman dinamis per request.
+// Tanpa cache inkremental: semua halaman dinamis (data per pasien/staf), jadi tidak perlu R2/KV untuk cache Next.
 export default defineCloudflareConfig();

@@ -16,11 +16,11 @@ beforeAll(async () => {
   db = await createDb();
   await db.migrate();
   await seed(db);
-  app = await buildApp({ db, jwtSecret: SECRET, now: () => clock, anthropicApiKey: "", otpSender: { send: async (m: MailMessage) => void (m.code && sent.push({ email: m.email, code: m.code })) } });
-});
+  app = await buildApp({ db, jwtSecret: SECRET, now: () => clock, anthropicApiKey: "", encryptionKey: new Uint8Array(32).fill(3), otpSender: { send: async (m: MailMessage) => void (m.code && sent.push({ email: m.email, code: m.code })) } });
+}, 300_000);
 afterAll(async () => {
-  await app.close();
-  await db.close();
+  await app?.close();
+  await db?.close();
 });
 
 const tokens = new Map<string, string>();
@@ -53,11 +53,12 @@ describe("cabang & Form Cepat", () => {
     const body = r.json();
     expect(body.ticket).toMatch(/^FC-[0-9A-F]{6}$/);
     expect(body.branch.name).toBe("DrMetz Bhayangkara");
-    const c = (await db.db.execute(sql`SELECT c.phone, c.email, c.stage, c.source, c.tags FROM contacts c JOIN quick_registrations q ON q.contact_id = c.id WHERE q.id = ${body.id}`)) as unknown as { rows: { phone: string; email: string; stage: string; source: string; tags: string[] }[] };
-    expect(c.rows[0]).toMatchObject({ phone: "6281211112222", email: "uji1@contoh.com", stage: "new", source: "walk_in" });
-    expect(c.rows[0]!.tags).toEqual(["form-cepat", "cabang:bhayangkara"]);
-    const a = (await db.db.execute(sql`SELECT after FROM audit_logs WHERE entity_id = ${body.id}`)) as unknown as { rows: { after: Record<string, unknown> }[] };
-    expect(JSON.stringify(a.rows)).not.toContain("6281211112222");
+    const c = await db.rows<{ phone: string; email: string; stage: string; source: string; tags: string }>(sql`SELECT c.phone, c.email, c.stage, c.source, c.tags FROM contacts c JOIN quick_registrations q ON q.contact_id = c.id WHERE q.id = ${body.id}`);
+    expect(c[0]).toMatchObject({ phone: "6281211112222", email: "uji1@contoh.com", stage: "new", source: "walk_in" });
+    expect(JSON.parse(c[0]!.tags)).toEqual(["form-cepat", "cabang:bhayangkara"]);
+    const a = await db.rows(sql`SELECT after FROM audit_logs WHERE entity_id = ${body.id}`);
+    expect(a.length).toBeGreaterThan(0);
+    expect(JSON.stringify(a)).not.toContain("6281211112222");
   });
 
   it("isian tidak sesuai ditolak; cabang klinik lain tidak bisa dipakai", async () => {
@@ -82,8 +83,8 @@ describe("cabang & Form Cepat", () => {
     const up = await app.inject({ method: "PATCH", url: `/v1/staff/quick-registrations/${item.id}`, headers: { authorization: `Bearer ${dr}` }, payload: { status: "contacted", staff_note: "Sudah WA" } });
     expect(up.statusCode).toBe(200);
     expect(up.json()).toMatchObject({ status: "contacted", staff_note: "Sudah WA" });
-    const st = (await db.db.execute(sql`SELECT stage FROM contacts WHERE id = ${item.contact_id}`)) as unknown as { rows: { stage: string }[] };
-    expect(st.rows[0]!.stage).toBe("contacted");
+    const st = await db.rows<{ stage: string }>(sql`SELECT stage FROM contacts WHERE id = ${item.contact_id}`);
+    expect(st[0]!.stage).toBe("contacted");
     expect((await app.inject({ method: "GET", url: "/v1/staff/quick-registrations" })).statusCode).toBe(401);
   });
 
@@ -210,8 +211,7 @@ describe("cabang & Form Cepat", () => {
     const { token, expires_at } = link.json();
     expect(new Date(expires_at).getTime() - clock.getTime()).toBe(120 * 60_000);
     // token disimpan sebagai hash, bukan mentah
-    const raw = await db.db.execute(sql`select token_hash from quick_upload_links where registration_id = ${reg.id}`);
-    const rows = (raw as unknown as { rows?: { token_hash: string }[] }).rows ?? (raw as unknown as { token_hash: string }[]);
+    const rows = await db.rows<{ token_hash: string }>(sql`select token_hash from quick_upload_links where registration_id = ${reg.id}`);
     expect(rows[0]!.token_hash).not.toBe(token);
     const info = await app.inject({ method: "GET", url: `/v1/upload-links/${token}` });
     expect(info.statusCode).toBe(200);

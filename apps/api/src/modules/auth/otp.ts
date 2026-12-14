@@ -36,7 +36,7 @@ const scopeWhere = (s: OtpScope) =>
 export async function issueOtp(db: Db, secret: Uint8Array, s: OtpScope, now: Date): Promise<string> {
   const windowStart = new Date(now.getTime() - OTP_TTL_MINUTES * 60_000);
   const recent = await db.db
-    .select({ n: sql<number>`count(*)::int` })
+    .select({ n: sql<number>`cast(count(*) as integer)` })
     .from(otpCodes)
     .where(and(scopeWhere(s), gt(otpCodes.createdAt, windowStart)));
   if ((recent[0]?.n ?? 0) >= REQUESTS_PER_WINDOW) {

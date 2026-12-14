@@ -1,5 +1,5 @@
 /**
- * Simulasi uji cabang (DrMetz Bhayangkara, Cibadak, DrMetz & Go) di database sementara (PGlite in-memory).
+ * Simulasi uji cabang (DrMetz Bhayangkara, Cibadak, DrMetz & Go) di database sementara (D1 lokal di memori).
  * Aman: tidak menyentuh database produksi. Jalankan: pnpm --filter @aevia/api simulasi:cabang [jumlah-per-cabang]
  */
 import { createDb, seed } from "@aevia/db";

@@ -38,15 +38,15 @@ export function minimalPayload(p: Record<string, unknown>): Record<string, strin
 async function fanOut(d: DispatchDeps, clinicId: string): Promise<number> {
   const now = d.now();
   return d.db.withTenant(clinicId, async (tx) => {
-    const pending = await tx.select().from(events).where(isNull(events.deliveredAt)).orderBy(asc(events.createdAt)).limit(200);
+    const pending = await tx.select().from(events).where(and(eq(events.clinicId, clinicId), isNull(events.deliveredAt))).orderBy(asc(events.createdAt)).limit(200);
     if (!pending.length) return 0;
-    const eps = await tx.select().from(webhookEndpoints).where(eq(webhookEndpoints.active, true));
+    const eps = await tx.select().from(webhookEndpoints).where(and(eq(webhookEndpoints.clinicId, clinicId), eq(webhookEndpoints.active, true)));
     await fanOutConnectors(tx, clinicId, pending, now);
     for (const ev of pending) {
       for (const ep of eps.filter((e) => e.events.includes("*") || e.events.includes(ev.type))) {
         await tx.insert(webhookDeliveries).values({ clinicId, eventId: ev.id, endpointId: ep.id, nextAttemptAt: now, createdAt: now }).onConflictDoNothing();
       }
-      await tx.update(events).set({ deliveredAt: now }).where(eq(events.id, ev.id));
+      await tx.update(events).set({ deliveredAt: now }).where(and(eq(events.clinicId, clinicId), eq(events.id, ev.id)));
     }
     return pending.length;
   });
@@ -60,13 +60,13 @@ async function attemptDue(d: DispatchDeps, clinicId: string, res: DispatchResult
     tx
       .update(webhookDeliveries)
       .set({ nextAttemptAt: new Date(now.getTime() + CLAIM_MS) })
-      .where(and(eq(webhookDeliveries.status, "pending"), lte(webhookDeliveries.nextAttemptAt, now)))
+      .where(and(eq(webhookDeliveries.clinicId, clinicId), eq(webhookDeliveries.status, "pending"), lte(webhookDeliveries.nextAttemptAt, now)))
       .returning(),
   );
   for (const dl of claimed) {
     const ctx = await d.db.withTenant(clinicId, async (tx) => {
-      const [ep] = await tx.select().from(webhookEndpoints).where(eq(webhookEndpoints.id, dl.endpointId));
-      const [ev] = await tx.select().from(events).where(eq(events.id, dl.eventId));
+      const [ep] = await tx.select().from(webhookEndpoints).where(and(eq(webhookEndpoints.clinicId, clinicId), eq(webhookEndpoints.id, dl.endpointId)));
+      const [ev] = await tx.select().from(events).where(and(eq(events.clinicId, clinicId), eq(events.id, dl.eventId)));
       return { ep, ev };
     });
     res.attempted++;
@@ -114,7 +114,7 @@ async function attemptDue(d: DispatchDeps, clinicId: string, res: DispatchResult
       tx
         .update(webhookDeliveries)
         .set({ status, attempts, lastStatusCode: code, lastError: status === "delivered" ? null : error, nextAttemptAt: next, deliveredAt: status === "delivered" ? d.now() : null })
-        .where(eq(webhookDeliveries.id, dl.id)),
+        .where(and(eq(webhookDeliveries.clinicId, clinicId), eq(webhookDeliveries.id, dl.id))),
     );
   }
 }

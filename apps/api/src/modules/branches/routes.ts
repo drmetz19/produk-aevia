@@ -1,4 +1,4 @@
-import type { RoutePlugin } from "../../http/kernel";
+import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import {
   MAX_QUICK_FILE_BYTES,
@@ -34,7 +34,7 @@ const fileParam = z.object({ fileId: z.uuid() });
 const tokenParam = z.object({ token: z.string().min(20).max(64) });
 
 /** Cabang klinik + Form Cepat. Publik: daftar cabang & kirim pendaftaran. Staf: daftar & ubah status. */
-export const branchRoutes: RoutePlugin<{ ctx: AuthCtx; storage: StorageProvider }> = async (app, { ctx, storage }) => {
+export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: StorageProvider }> = async (app, { ctx, storage }) => {
   const guard = requireRole(ctx.secret, ctx.now, "professional", "clinic_admin");
   // Pagar kasar anti-spam per IP (memori proses; lihat catatan di rate-limit.ts): 10 kiriman, isi ulang 1/menit.
   const limiter = new TokenBucketLimiter({ capacity: 10, perSecond: 1 / 60 });

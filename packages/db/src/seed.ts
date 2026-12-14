@@ -90,10 +90,9 @@ export async function seed({ db }: Pick<Db, "db">) {
         sortOrder: 1,
       },
   ];
-  // Tabel ber-RLS (FORCE) ditulis dengan konteks klinik, juga untuk pemilik di Postgres sungguhan.
-  await db.transaction(async (tx) => {
+  {
+    const tx = db;
     for (const c of rows) {
-      await tx.execute(sql`SELECT set_config('app.clinic_id', ${c.id}, true)`);
       const staffRows = [
         { clinicId: id("drmetz"), email: "dr.metz@drmetz.test", name: "dr. Metz", role: "professional" as const },
         { clinicId: id("drmetz"), email: "admin@drmetz.test", name: "Admin DrMetz", role: "clinic_admin" as const },
@@ -125,5 +124,5 @@ export async function seed({ db }: Pick<Db, "db">) {
       ).map((b) => ({ ...b, clinicId: c.id }));
       if (branchRows.length) await tx.insert(clinicBranches).values(branchRows).onConflictDoNothing();
     }
-  });
+  }
 }

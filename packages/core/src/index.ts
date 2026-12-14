@@ -13,4 +13,5 @@ export * from "./integrations";
 export * from "./connectors";
 export * from "./crm";
 export * from "./llm";
+export * from "./intake";
 export * from "./branch";

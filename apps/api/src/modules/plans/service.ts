@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import {
   explainPlan,
   planContentSchema,
@@ -13,7 +13,7 @@ import {
   type PrescriptionItem,
   type PrescriptionView,
 } from "@aevia/core";
-import { carePlans, clinics, consultations, events, prescriptions, staff, writeAudit, type Db, type Tx } from "@aevia/db";
+import { auditLogs, carePlans, clinics, consultations, emitEvent, prescriptions, staff, writeAudit, type Db, type Tx } from "@aevia/db";
 import { AuthError } from "../auth/otp";
 import { remindersAfterSign } from "../progress/service";
 
@@ -21,16 +21,19 @@ export type Ctx = { db: Db; clinicId: string; staffId: string; now: Date };
 
 const audit = (tx: Tx, c: Ctx, entity: string, entityId: string, action: string, before: unknown, after: unknown) =>
   writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity, entityId, action, before, after, at: c.now });
+/** Versi query-builder dari audit() untuk dikirim dalam tx.batch (D1 tanpa transaksi interaktif). */
+const auditQ = (tx: Tx, c: Ctx, entity: string, entityId: string, action: string, before: unknown, after: unknown) =>
+  tx.insert(auditLogs).values({ clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity, entityId, action, before: before ?? null, after: after ?? null, at: c.now });
 
-async function consultationOf(tx: Tx, id: string) {
-  const [k] = await tx.select().from(consultations).where(eq(consultations.id, id));
+async function consultationOf(tx: Tx, clinicId: string, id: string) {
+  const [k] = await tx.select().from(consultations).where(and(eq(consultations.clinicId, clinicId), eq(consultations.id, id)));
   if (!k) throw new AuthError(404, "consultation_not_found", "Konsultasi ini belum ditemukan di klinik Anda.");
   return k;
 }
 
-const staffName = async (tx: Tx, id: string | null) => {
+const staffName = async (tx: Tx, clinicId: string, id: string | null) => {
   if (!id) return null;
-  const [s] = await tx.select({ name: staff.name }).from(staff).where(eq(staff.id, id));
+  const [s] = await tx.select({ name: staff.name }).from(staff).where(and(eq(staff.clinicId, clinicId), eq(staff.id, id)));
   return s?.name ?? null;
 };
 
@@ -43,14 +46,14 @@ const rxView = async (tx: Tx, r: RxRow): Promise<PrescriptionView> => ({
   status: r.status,
   items: rxItems(r),
   issued_at: r.issuedAt?.toISOString() ?? null,
-  issued_by_name: await staffName(tx, r.issuedBy),
+  issued_by_name: await staffName(tx, r.clinicId, r.issuedBy),
   updated_at: r.updatedAt.toISOString(),
 });
 
 export async function listPrescriptions(c: Ctx, consultationId: string) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    await consultationOf(tx, consultationId);
-    const rows = await tx.select().from(prescriptions).where(eq(prescriptions.consultationId, consultationId)).orderBy(desc(prescriptions.version));
+    await consultationOf(tx, c.clinicId, consultationId);
+    const rows = await tx.select().from(prescriptions).where(and(eq(prescriptions.clinicId, c.clinicId), eq(prescriptions.consultationId, consultationId))).orderBy(desc(prescriptions.version));
     return Promise.all(rows.map((r) => rxView(tx, r)));
   });
 }
@@ -58,13 +61,14 @@ export async function listPrescriptions(c: Ctx, consultationId: string) {
 /** Simpan draf. Bila ada draf → diperbarui; bila tidak (mis. versi terakhir sudah terbit) → versi baru berstatus draf. */
 export async function saveRxDraft(c: Ctx, consultationId: string, items: PrescriptionItem[]) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const k = await consultationOf(tx, consultationId);
-    const all = await tx.select().from(prescriptions).where(eq(prescriptions.consultationId, consultationId)).orderBy(desc(prescriptions.version));
+    const k = await consultationOf(tx, c.clinicId, consultationId);
+    const all = await tx.select().from(prescriptions).where(and(eq(prescriptions.clinicId, c.clinicId), eq(prescriptions.consultationId, consultationId))).orderBy(desc(prescriptions.version));
     const draft = all.find((r) => r.status === "draft");
     if (draft) {
-      const [row] = await tx.update(prescriptions).set({ items, updatedAt: c.now }).where(eq(prescriptions.id, draft.id)).returning();
+      const [row] = await tx.update(prescriptions).set({ items, updatedAt: c.now }).where(and(eq(prescriptions.clinicId, c.clinicId), eq(prescriptions.id, draft.id), eq(prescriptions.status, "draft"))).returning();
+      if (!row) throw new AuthError(409, "rx_not_draft", "Resep ini sudah diterbitkan dan tidak dapat diubah. Buat versi baru untuk perubahan.");
       await audit(tx, c, "prescription", draft.id, "rx.update", { items: draft.items, version: draft.version }, { items, version: draft.version });
-      return rxView(tx, row!);
+      return rxView(tx, row);
     }
     const version = (all[0]?.version ?? 0) + 1;
     const [row] = await tx
@@ -78,18 +82,35 @@ export async function saveRxDraft(c: Ctx, consultationId: string, items: Prescri
 
 export async function issueRx(c: Ctx, id: string) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const [r] = await tx.select().from(prescriptions).where(eq(prescriptions.id, id));
+    const [r] = await tx.select().from(prescriptions).where(and(eq(prescriptions.clinicId, c.clinicId), eq(prescriptions.id, id)));
     if (!r) throw new AuthError(404, "rx_not_found", "Resep ini belum ditemukan.");
-    if (r.status !== "draft") throw new AuthError(409, "rx_not_draft", "Resep ini sudah diterbitkan dan tidak dapat diubah. Buat versi baru untuk perubahan.");
+    const notDraft = () => new AuthError(409, "rx_not_draft", "Resep ini sudah diterbitkan dan tidak dapat diubah. Buat versi baru untuk perubahan.");
+    if (r.status !== "draft") throw notDraft();
     if (!rxItems(r).length) throw new AuthError(400, "rx_empty", "Tambahkan minimal satu item resep sebelum menerbitkan.");
-    const olds = await tx.select().from(prescriptions).where(and(eq(prescriptions.consultationId, r.consultationId), eq(prescriptions.status, "issued")));
-    for (const o of olds) {
-      await tx.update(prescriptions).set({ status: "superseded" }).where(eq(prescriptions.id, o.id));
-      await audit(tx, c, "prescription", o.id, "rx.supersede", { status: "issued" }, { status: "superseded", by_version: r.version });
-    }
-    const [row] = await tx.update(prescriptions).set({ status: "issued", issuedBy: c.staffId, issuedAt: c.now, updatedAt: c.now }).where(eq(prescriptions.id, id)).returning();
-    await audit(tx, c, "prescription", id, "rx.issue", { status: "draft" }, { status: "issued", version: r.version });
-    return rxView(tx, row!);
+    const olds = await tx
+      .select({ id: prescriptions.id })
+      .from(prescriptions)
+      .where(and(eq(prescriptions.clinicId, c.clinicId), eq(prescriptions.consultationId, r.consultationId), eq(prescriptions.status, "issued")));
+    // Atomik (D1 batch): versi terbit lama → superseded hanya bila draf ini masih draf; lalu draf → terbit.
+    const stillDraft = sql`exists (select 1 from "prescriptions" p2 where p2."clinic_id" = ${c.clinicId} and p2."id" = ${id} and p2."status" = 'draft')`;
+    const [, issued] = await tx.batch([
+      tx
+        .update(prescriptions)
+        .set({ status: "superseded" })
+        .where(and(eq(prescriptions.clinicId, c.clinicId), eq(prescriptions.consultationId, r.consultationId), eq(prescriptions.status, "issued"), stillDraft)),
+      tx
+        .update(prescriptions)
+        .set({ status: "issued", issuedBy: c.staffId, issuedAt: c.now, updatedAt: c.now })
+        .where(and(eq(prescriptions.clinicId, c.clinicId), eq(prescriptions.id, id), eq(prescriptions.status, "draft")))
+        .returning(),
+    ]);
+    const row = issued[0];
+    if (!row) throw notDraft();
+    await tx.batch([
+      auditQ(tx, c, "prescription", id, "rx.issue", { status: "draft" }, { status: "issued", version: r.version }),
+      ...olds.map((o) => auditQ(tx, c, "prescription", o.id, "rx.supersede", { status: "issued" }, { status: "superseded", by_version: r.version })),
+    ]);
+    return rxView(tx, row);
   });
 }
 
@@ -105,27 +126,28 @@ const planView = async (tx: Tx, p: PlanRow): Promise<PlanView> => ({
   content: parseContent(p.content),
   summary: parseSummary(p.summary),
   signed_at: p.signedAt?.toISOString() ?? null,
-  signed_by_name: await staffName(tx, p.signedBy),
+  signed_by_name: await staffName(tx, p.clinicId, p.signedBy),
   updated_at: p.updatedAt.toISOString(),
 });
 
 export async function listPlans(c: Ctx, consultationId: string) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    await consultationOf(tx, consultationId);
-    const rows = await tx.select().from(carePlans).where(eq(carePlans.consultationId, consultationId)).orderBy(desc(carePlans.version));
+    await consultationOf(tx, c.clinicId, consultationId);
+    const rows = await tx.select().from(carePlans).where(and(eq(carePlans.clinicId, c.clinicId), eq(carePlans.consultationId, consultationId))).orderBy(desc(carePlans.version));
     return Promise.all(rows.map((r) => planView(tx, r)));
   });
 }
 
 export async function savePlanDraft(c: Ctx, consultationId: string, content: PlanContent, summary: PlanSummary) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const k = await consultationOf(tx, consultationId);
-    const all = await tx.select().from(carePlans).where(eq(carePlans.consultationId, consultationId)).orderBy(desc(carePlans.version));
+    const k = await consultationOf(tx, c.clinicId, consultationId);
+    const all = await tx.select().from(carePlans).where(and(eq(carePlans.clinicId, c.clinicId), eq(carePlans.consultationId, consultationId))).orderBy(desc(carePlans.version));
     const draft = all.find((p) => p.status === "draft");
     if (draft) {
-      const [row] = await tx.update(carePlans).set({ content, summary, updatedAt: c.now }).where(eq(carePlans.id, draft.id)).returning();
+      const [row] = await tx.update(carePlans).set({ content, summary, updatedAt: c.now }).where(and(eq(carePlans.clinicId, c.clinicId), eq(carePlans.id, draft.id), eq(carePlans.status, "draft"))).returning();
+      if (!row) throw new AuthError(409, "plan_not_draft", "Rencana ini sudah ditandatangani dan tidak dapat diubah. Buat versi baru untuk perubahan.");
       await audit(tx, c, "care_plan", draft.id, "plan.update", { content: draft.content, summary: draft.summary }, { content, summary });
-      return planView(tx, row!);
+      return planView(tx, row);
     }
     const version = (all[0]?.version ?? 0) + 1;
     const [row] = await tx
@@ -139,9 +161,10 @@ export async function savePlanDraft(c: Ctx, consultationId: string, content: Pla
 
 export async function signPlan(c: Ctx, id: string) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const [p] = await tx.select().from(carePlans).where(eq(carePlans.id, id));
+    const [p] = await tx.select().from(carePlans).where(and(eq(carePlans.clinicId, c.clinicId), eq(carePlans.id, id)));
     if (!p) throw new AuthError(404, "plan_not_found", "Rencana ini belum ditemukan.");
-    if (p.status !== "draft") throw new AuthError(409, "plan_not_draft", "Rencana ini sudah ditandatangani dan tidak dapat diubah. Buat versi baru untuk perubahan.");
+    const notDraft = () => new AuthError(409, "plan_not_draft", "Rencana ini sudah ditandatangani dan tidak dapat diubah. Buat versi baru untuk perubahan.");
+    if (p.status !== "draft") throw notDraft();
     const content = parseContent(p.content);
     if (!content.focus.length || !content.next_steps.length) {
       throw new AuthError(400, "plan_incomplete", "Rencana belum lengkap. Isi minimal satu fokus dan satu langkah berikutnya sebelum menandatangani.");
@@ -149,25 +172,32 @@ export async function signPlan(c: Ctx, id: string) {
     const summary = parseSummary(p.summary);
     const at = c.now.toISOString();
     const hash = createHash("sha256").update(signaturePayload(content, summary, c.staffId, at)).digest("hex");
-    const prev = await tx.select().from(carePlans).where(and(eq(carePlans.patientId, p.patientId), eq(carePlans.status, "signed"), ne(carePlans.id, id)));
-    for (const o of prev) {
-      await tx.update(carePlans).set({ status: "superseded" }).where(eq(carePlans.id, o.id));
-      await audit(tx, c, "care_plan", o.id, "plan.supersede", { status: "signed" }, { status: "superseded", by_version: p.version });
-    }
-    const [row] = await tx
-      .update(carePlans)
-      .set({ status: "signed", signedBy: c.staffId, signedAt: c.now, signatureHash: hash, updatedAt: c.now })
-      .where(eq(carePlans.id, id))
-      .returning();
-    await audit(tx, c, "care_plan", id, "plan.sign", { status: "draft" }, { status: "signed", version: p.version, signature_hash: hash });
+    const prevWhere = and(eq(carePlans.clinicId, c.clinicId), eq(carePlans.patientId, p.patientId), eq(carePlans.status, "signed"), ne(carePlans.id, id));
+    const prev = await tx.select({ id: carePlans.id }).from(carePlans).where(prevWhere);
+    // Atomik (D1 batch): rencana signed lama → superseded hanya bila draf ini masih draf; lalu draf → signed.
+    const stillDraft = sql`exists (select 1 from "care_plans" p2 where p2."clinic_id" = ${c.clinicId} and p2."id" = ${id} and p2."status" = 'draft')`;
+    const [, signed] = await tx.batch([
+      tx.update(carePlans).set({ status: "superseded" }).where(and(prevWhere, stillDraft)),
+      tx
+        .update(carePlans)
+        .set({ status: "signed", signedBy: c.staffId, signedAt: c.now, signatureHash: hash, updatedAt: c.now })
+        .where(and(eq(carePlans.clinicId, c.clinicId), eq(carePlans.id, id), eq(carePlans.status, "draft")))
+        .returning(),
+    ]);
+    const row = signed[0];
+    if (!row) throw notDraft();
+    await tx.batch([
+      auditQ(tx, c, "care_plan", id, "plan.sign", { status: "draft" }, { status: "signed", version: p.version, signature_hash: hash }),
+      ...prev.map((o) => auditQ(tx, c, "care_plan", o.id, "plan.supersede", { status: "signed" }, { status: "superseded", by_version: p.version })),
+    ]);
     await remindersAfterSign(tx, c.clinicId, p.patientId, c.now, content.review_at);
-    await tx.insert(events).values({
+    await emitEvent(tx, {
       clinicId: c.clinicId,
       type: "plan.approved",
       payload: { plan_id: id, patient_id: p.patientId, consultation_id: p.consultationId, version: p.version },
       createdAt: c.now,
     });
-    return planView(tx, row!);
+    return planView(tx, row);
   });
 }
 
@@ -179,7 +209,7 @@ export async function patientPlanFrom(tx: Tx, c: PCtx, p: PlanRow): Promise<Pati
   const [rx] = await tx
     .select()
     .from(prescriptions)
-    .where(and(eq(prescriptions.consultationId, p.consultationId), eq(prescriptions.status, "issued")))
+    .where(and(eq(prescriptions.clinicId, c.clinicId), eq(prescriptions.consultationId, p.consultationId), eq(prescriptions.status, "issued")))
     .orderBy(desc(prescriptions.version))
     .limit(1);
   const content = parseContent(p.content);
@@ -190,12 +220,12 @@ export async function patientPlanFrom(tx: Tx, c: PCtx, p: PlanRow): Promise<Pati
     consultation_id: p.consultationId,
     clinic_name: clinic?.name ?? "",
     signed_at: p.signedAt!.toISOString(),
-    signed_by_name: (await staffName(tx, p.signedBy)) ?? "",
+    signed_by_name: (await staffName(tx, c.clinicId, p.signedBy)) ?? "",
     content,
     summary: parseSummary(p.summary),
     explanation: explainPlan(assistant, { content }),
     prescription: rx
-      ? { issued_at: rx.issuedAt!.toISOString(), issued_by_name: (await staffName(tx, rx.issuedBy)) ?? "", items: rxItems(rx) }
+      ? { issued_at: rx.issuedAt!.toISOString(), issued_by_name: (await staffName(tx, c.clinicId, rx.issuedBy)) ?? "", items: rxItems(rx) }
       : null,
   };
 }
@@ -204,7 +234,7 @@ export async function currentPlanIn(tx: Tx, c: PCtx) {
   const [p] = await tx
     .select()
     .from(carePlans)
-    .where(and(eq(carePlans.patientId, c.patientId), eq(carePlans.status, "signed")))
+    .where(and(eq(carePlans.clinicId, c.clinicId), eq(carePlans.patientId, c.patientId), eq(carePlans.status, "signed")))
     .orderBy(desc(carePlans.signedAt))
     .limit(1);
   return p ? patientPlanFrom(tx, c, p) : null;
@@ -216,12 +246,12 @@ export async function currentPlan(c: PCtx) {
 
 export async function consultationSummary(c: PCtx, consultationId: string) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const [k] = await tx.select().from(consultations).where(and(eq(consultations.id, consultationId), eq(consultations.patientId, c.patientId)));
+    const [k] = await tx.select().from(consultations).where(and(eq(consultations.clinicId, c.clinicId), eq(consultations.id, consultationId), eq(consultations.patientId, c.patientId)));
     if (!k) throw new AuthError(404, "consultation_not_found", "Konsultasi ini belum ditemukan.");
     const [p] = await tx
       .select()
       .from(carePlans)
-      .where(and(eq(carePlans.consultationId, consultationId), eq(carePlans.status, "signed")))
+      .where(and(eq(carePlans.clinicId, c.clinicId), eq(carePlans.consultationId, consultationId), eq(carePlans.status, "signed")))
       .orderBy(desc(carePlans.version))
       .limit(1);
     return { consultation_id: k.id, scheduled_at: k.scheduledAt.toISOString(), plan: p ? await patientPlanFrom(tx, c, p) : null };

@@ -9,13 +9,13 @@ import {
   toPublicQuestion,
   type AssessmentState,
 } from "@aevia/core";
-import { assessmentAnswers, assessments, consents, events, type Db, type Tx } from "@aevia/db";
+import { assessmentAnswers, assessments, consents, emitEvent, type Db, type Tx } from "@aevia/db";
 import { AuthError } from "../auth/otp";
 
 type Ctx = { db: Db; clinicId: string; patientId: string; now: Date };
 
 async function loadState(tx: Tx, a: typeof assessments.$inferSelect): Promise<AssessmentState> {
-  const rows = await tx.select().from(assessmentAnswers).where(eq(assessmentAnswers.assessmentId, a.id));
+  const rows = await tx.select().from(assessmentAnswers).where(and(eq(assessmentAnswers.clinicId, a.clinicId), eq(assessmentAnswers.assessmentId, a.id)));
   const answers = rows.map((r) => ({ question_id: r.questionId, value: r.value, text: r.text }));
   const done = new Set(answers.map((x) => x.question_id));
   const next = questions.find((q) => !done.has(q.id));
@@ -39,7 +39,7 @@ async function own(tx: Tx, c: Ctx, id: string) {
   const [a] = await tx
     .select()
     .from(assessments)
-    .where(and(eq(assessments.id, id), eq(assessments.patientId, c.patientId)));
+    .where(and(eq(assessments.clinicId, c.clinicId), eq(assessments.id, id), eq(assessments.patientId, c.patientId)));
   if (!a) throw notFound();
   return a;
 }
@@ -50,7 +50,7 @@ export async function startAssessment(c: Ctx) {
     const [open] = await tx
       .select()
       .from(assessments)
-      .where(and(eq(assessments.patientId, c.patientId), eq(assessments.status, "in_progress")))
+      .where(and(eq(assessments.clinicId, c.clinicId), eq(assessments.patientId, c.patientId), eq(assessments.status, "in_progress")))
       .orderBy(desc(assessments.createdAt))
       .limit(1);
     const a =
@@ -65,7 +65,7 @@ export async function latestAssessment(c: Ctx) {
     const [a] = await tx
       .select()
       .from(assessments)
-      .where(eq(assessments.patientId, c.patientId))
+      .where(and(eq(assessments.clinicId, c.clinicId), eq(assessments.patientId, c.patientId)))
       .orderBy(desc(assessments.createdAt))
       .limit(1);
     return a ? loadState(tx, a) : null;
@@ -77,7 +77,7 @@ export async function latestCompleted(c: Ctx) {
     const [a] = await tx
       .select()
       .from(assessments)
-      .where(and(eq(assessments.patientId, c.patientId), eq(assessments.status, "completed")))
+      .where(and(eq(assessments.clinicId, c.clinicId), eq(assessments.patientId, c.patientId), eq(assessments.status, "completed")))
       .orderBy(desc(assessments.completedAt))
       .limit(1);
     return a ? loadState(tx, a) : null;
@@ -112,7 +112,7 @@ export async function submitAnswer(
       .onConflictDoUpdate({ target: [assessmentAnswers.assessmentId, assessmentAnswers.questionId], set: { value, text } });
     let cur = a;
     if (detectEmergency(text) && !a.flagged) {
-      cur = (await tx.update(assessments).set({ flagged: true }).where(eq(assessments.id, a.id)).returning())[0]!;
+      cur = (await tx.update(assessments).set({ flagged: true }).where(and(eq(assessments.clinicId, c.clinicId), eq(assessments.id, a.id))).returning())[0]!;
     }
     return loadState(tx, cur);
   });
@@ -123,7 +123,7 @@ export async function completeAssessment(c: Ctx, id: string) {
     const [consent] = await tx
       .select()
       .from(consents)
-      .where(and(eq(consents.patientId, c.patientId), eq(consents.scope, "assessment")));
+      .where(and(eq(consents.clinicId, c.clinicId), eq(consents.patientId, c.patientId), eq(consents.scope, "assessment")));
     if (!consent?.grantedAt || consent.revokedAt) {
       throw new AuthError(
         403,
@@ -133,7 +133,7 @@ export async function completeAssessment(c: Ctx, id: string) {
     }
     const a = await own(tx, c, id);
     if (a.status === "completed") return loadState(tx, a);
-    const rows = await tx.select().from(assessmentAnswers).where(eq(assessmentAnswers.assessmentId, a.id));
+    const rows = await tx.select().from(assessmentAnswers).where(and(eq(assessmentAnswers.clinicId, c.clinicId), eq(assessmentAnswers.assessmentId, a.id)));
     const answers = rows.map((r) => ({ question_id: r.questionId, value: r.value, text: r.text }));
     const missing = questions.filter((q) => q.type === "choice" && !answers.some((x) => x.question_id === q.id));
     if (missing.length) {
@@ -143,14 +143,16 @@ export async function completeAssessment(c: Ctx, id: string) {
     const [done] = await tx
       .update(assessments)
       .set({ status: "completed", result, completedAt: c.now })
-      .where(eq(assessments.id, a.id))
+      .where(and(eq(assessments.clinicId, c.clinicId), eq(assessments.id, a.id), eq(assessments.status, "in_progress")))
       .returning();
-    await tx.insert(events).values({
+    // UPDATE bersyarat: bila permintaan lain sudah menyelesaikannya, jangan catat event dua kali.
+    if (!done) return loadState(tx, (await own(tx, c, id)));
+    await emitEvent(tx, {
       clinicId: c.clinicId,
       type: "assessment.completed",
       payload: { assessment_id: a.id, patient_id: c.patientId, flagged: a.flagged },
       createdAt: c.now,
     });
-    return loadState(tx, done!);
+    return loadState(tx, done);
   });
 }

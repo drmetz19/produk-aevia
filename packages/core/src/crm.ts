@@ -65,7 +65,7 @@ export function normalizePhone(raw: string): string | null {
   return d.length >= 8 && d.length <= 15 ? d : null;
 }
 
-const phoneSchema = z
+export const contactPhoneSchema = z
   .string()
   .max(32)
   .transform((v, ctx) => {
@@ -76,7 +76,7 @@ const phoneSchema = z
     }
     return n;
   });
-const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email({ error: "Alamat email belum sesuai." }));
+export const contactEmailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email({ error: "Alamat email belum sesuai." }));
 const utmSchema = z
   .object({
     source: z.string().trim().max(120).optional(),
@@ -90,8 +90,8 @@ const tagsSchema = z.array(z.string().trim().min(1).max(40)).max(30).transform((
 
 const contactFields = {
   name: z.string().trim().min(1).max(120).optional(),
-  email: emailSchema.optional(),
-  phone: phoneSchema.optional().describe("Dinormalisasi ke 62… (format WhatsApp)."),
+  email: contactEmailSchema.optional(),
+  phone: contactPhoneSchema.optional().describe("Dinormalisasi ke 62… (format WhatsApp)."),
   source: contactSourceSchema.optional(),
   source_detail: z.string().trim().max(200).optional().describe("Mis. nama formulir, kampanye, atau perujuk."),
   utm: utmSchema.optional(),
@@ -113,7 +113,7 @@ export const contactUpsertSchema = z
   .refine((v) => !v.external_ref || v.external_source, { message: "external_source wajib diisi bila external_ref diisi.", path: ["external_source"] });
 
 export const contactUpdateSchema = z
-  .object({ ...contactFields, email: emailSchema.nullable().optional(), phone: phoneSchema.nullable().optional() })
+  .object({ ...contactFields, email: contactEmailSchema.nullable().optional(), phone: contactPhoneSchema.nullable().optional() })
   .refine((v) => Object.keys(v).length > 0, { message: "Tidak ada data yang diubah.", path: ["name"] });
 
 export const contactStageChangeSchema = z

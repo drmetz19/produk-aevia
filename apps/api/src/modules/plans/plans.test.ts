@@ -82,7 +82,7 @@ describe("resep", () => {
     const { st, id } = await setup("rx2@contoh.test");
     const d = (await call("PUT", `/v1/staff/consultations/${id}/prescriptions`, st, rx)).json();
     await call("POST", `/v1/staff/prescriptions/${d.id}/issue`, st);
-    await rejectsWith(db.db.execute(sql`UPDATE prescriptions SET items = '[]'::jsonb WHERE id = ${d.id}`), /tidak dapat diubah/);
+    await rejectsWith(db.db.run(sql`UPDATE prescriptions SET items = '[]' WHERE id = ${d.id}`), /tidak dapat diubah/);
   });
 
   it("validasi: item kosong 400; audit mencatat create/issue", async () => {
@@ -147,10 +147,10 @@ describe("rencana personal", () => {
     const signed = await call("POST", `/v1/staff/care-plans/${draft.id}/sign`, st, { confirm: true });
     expect(signed.statusCode).toBe(200);
     expect(signed.json()).toMatchObject({ status: "signed", signed_by_name: "dr. Metz" });
-    const hash = ((await db.db.execute(sql`SELECT signature_hash FROM care_plans WHERE id = ${draft.id}`)) as unknown as { rows: { signature_hash: string }[] }).rows[0]!.signature_hash;
+    const hash = (await db.rows<{ signature_hash: string }>(sql`SELECT signature_hash FROM care_plans WHERE id = ${draft.id}`))[0]!.signature_hash;
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
-    const ev = (await db.db.execute(sql`SELECT payload FROM events WHERE type = 'plan.approved'`)) as unknown as { rows: { payload: { plan_id: string } }[] };
-    expect(ev.rows.some((e) => e.payload.plan_id === draft.id)).toBe(true);
+    const ev = await db.rows<{ payload: string }>(sql`SELECT payload FROM events WHERE type = 'plan.approved'`);
+    expect(ev.some((e) => (JSON.parse(e.payload) as { plan_id: string }).plan_id === draft.id)).toBe(true);
 
     // resep draf belum tampil; terbit → tampil read-only
     expect((await call("GET", "/v1/care-plans/current", pt)).json().prescription).toBeNull();
@@ -171,7 +171,7 @@ describe("rencana personal", () => {
     const v1 = (await call("PUT", `/v1/staff/consultations/${id}/care-plans`, st, { content: content(), summary })).json();
     await call("POST", `/v1/staff/care-plans/${v1.id}/sign`, st, { confirm: true });
     expect((await call("POST", `/v1/staff/care-plans/${v1.id}/sign`, st, { confirm: true })).statusCode).toBe(409);
-    await rejectsWith(db.db.execute(sql`UPDATE care_plans SET content = '{}'::jsonb WHERE id = ${v1.id}`), /tidak dapat diubah/);
+    await rejectsWith(db.db.run(sql`UPDATE care_plans SET content = '{}' WHERE id = ${v1.id}`), /tidak dapat diubah/);
 
     const v2 = (await call("PUT", `/v1/staff/consultations/${id}/care-plans`, st, { content: content({ focus: ["Fokus baru"] }), summary })).json();
     expect(v2).toMatchObject({ version: 2, status: "draft" });

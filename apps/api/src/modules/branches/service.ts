@@ -1,5 +1,7 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+// D1: tidak ada RLS dan tidak ada transaksi interaktif. Setiap pernyataan menyaring clinic_id (penjaga withTenant
+// menolak yang tidak), dan penulisan yang harus atomik dikirim dalam satu tx.batch([...]).
 import type { z } from "zod";
 import {
   DEFAULT_RECOMMENDATIONS,
@@ -24,10 +26,12 @@ import {
   type quickRegistrationUpdateSchema,
   type Annotation,
 } from "@aevia/core";
-import { clinicBranches, clinicRecommendationTemplates, clinics, quickUploadLinks, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrationFiles, quickRegistrations, writeAudit, type Db, type Tx } from "@aevia/db";
+import { clinicBranches, clinicRecommendationTemplates, clinics, quickUploadLinks, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrationFiles, quickRegistrations, auditLogs, type Db, type Tx } from "@aevia/db";
 import type { StorageProvider } from "../../storage";
 import { AuthError } from "../auth/otp";
 
+type AuditEntry = { clinicId: string; actorType: "staff" | "system"; actorId: string | null; entity: string; entityId: string; action: string; before?: unknown; after?: unknown; at: Date };
+const audit = (tx: Tx, e: AuditEntry) => tx.insert(auditLogs).values({ ...e, before: e.before ?? null, after: e.after ?? null });
 type Branch = typeof clinicBranches.$inferSelect;
 type Reg = typeof quickRegistrations.$inferSelect;
 type RegFile = typeof quickRegistrationFiles.$inferSelect;
@@ -63,7 +67,7 @@ async function clinicId(db: Db, slug: string) {
 export async function listPublicBranches(db: Db, slug: string): Promise<PublicBranch[]> {
   const cid = await clinicId(db, slug);
   return db.withTenant(cid, async (tx) => {
-    const rows = await tx.select().from(clinicBranches).where(eq(clinicBranches.active, true)).orderBy(asc(clinicBranches.sort), asc(clinicBranches.name));
+    const rows = await tx.select().from(clinicBranches).where(and(eq(clinicBranches.clinicId, cid), eq(clinicBranches.active, true))).orderBy(asc(clinicBranches.sort), asc(clinicBranches.name));
     return rows.map(publicBranch);
   });
 }
@@ -75,32 +79,28 @@ export async function listPublicBranches(db: Db, slug: string): Promise<PublicBr
 type ContactInput = Pick<QuickRegistrationInput, "name" | "phone"> & { email?: string; utm?: Record<string, string>; source: "form" | "qr" | "staff" };
 async function linkContact(tx: Tx, cid: string, b: Branch, body: ContactInput, now: Date): Promise<string> {
   const tags = ["form-cepat", `cabang:${b.slug}`];
-  const [byPhone] = await tx.select().from(contacts).where(eq(contacts.phone, body.phone));
-  const byEmail = !byPhone && body.email ? (await tx.select().from(contacts).where(eq(contacts.email, body.email)))[0] : undefined;
+  const [byPhone] = await tx.select().from(contacts).where(and(eq(contacts.clinicId, cid), eq(contacts.phone, body.phone)));
+  const byEmail = !byPhone && body.email ? (await tx.select().from(contacts).where(and(eq(contacts.clinicId, cid), eq(contacts.email, body.email))))[0] : undefined;
   const existing = byPhone ?? byEmail;
   if (existing) {
     const merged = Array.from(new Set([...existing.tags, ...tags]));
-    await tx
-      .update(contacts)
-      .set({
-        tags: merged,
-        name: existing.name ?? body.name,
-        phone: existing.phone ?? body.phone,
-        updatedAt: now,
-      })
-      .where(eq(contacts.id, existing.id));
-    await tx.insert(events).values({ clinicId: cid, type: "contact.updated", payload: { contact_id: existing.id, patient_id: existing.patientId }, createdAt: now });
+    await tx.batch([
+      tx
+        .update(contacts)
+        .set({ tags: merged, name: existing.name ?? body.name, phone: existing.phone ?? body.phone, updatedAt: now })
+        .where(and(eq(contacts.clinicId, cid), eq(contacts.id, existing.id))),
+      tx.insert(events).values({ clinicId: cid, type: "contact.updated", payload: { contact_id: existing.id, patient_id: existing.patientId }, createdAt: now }),
+    ]);
     return existing.id;
   }
-  // email unik per klinik: jangan isi bila sudah dipakai kontak lain
-  const emailTaken = body.email ? (await tx.select({ id: contacts.id }).from(contacts).where(eq(contacts.email, body.email)))[0] : undefined;
-  const [row] = await tx
-    .insert(contacts)
-    .values({
+  const id = randomUUID();
+  await tx.batch([
+    tx.insert(contacts).values({
+      id,
       clinicId: cid,
       name: body.name,
       phone: body.phone,
-      email: emailTaken ? null : (body.email ?? null),
+      email: body.email ?? null,
       source: b.kind === "online" ? "website" : body.source === "form" ? "website" : "walk_in",
       sourceDetail: `Form Cepat · ${b.name}`,
       utm: body.utm ?? {},
@@ -109,18 +109,18 @@ async function linkContact(tx: Tx, cid: string, b: Branch, body: ContactInput, n
       stageChangedAt: now,
       createdAt: now,
       updatedAt: now,
-    })
-    .returning();
-  await tx.insert(contactStageHistory).values({ clinicId: cid, contactId: row!.id, fromStage: null, toStage: "new", mode: "auto", trigger: "quick_registration", actorType: "system", at: now });
-  await tx.insert(events).values({ clinicId: cid, type: "contact.created", payload: { contact_id: row!.id, stage: "new" }, createdAt: now });
-  return row!.id;
+    }),
+    tx.insert(contactStageHistory).values({ clinicId: cid, contactId: id, fromStage: null, toStage: "new", mode: "auto", trigger: "quick_registration", actorType: "system", at: now }),
+    tx.insert(events).values({ clinicId: cid, type: "contact.created", payload: { contact_id: id, stage: "new" }, createdAt: now }),
+  ]);
+  return id;
 }
 
 export async function submitQuickRegistration(db: Db, slug: string, body: QuickRegistrationInput, now: Date, simulation = false) {
   if (body.website) throw new AuthError(400, "bad_request", "Ada bagian yang belum terisi atau belum sesuai. Mohon periksa kembali.");
   const cid = await clinicId(db, slug);
   return db.withTenant(cid, async (tx) => {
-    const [b] = await tx.select().from(clinicBranches).where(and(eq(clinicBranches.slug, body.branch), eq(clinicBranches.active, true)));
+    const [b] = await tx.select().from(clinicBranches).where(and(eq(clinicBranches.clinicId, cid), eq(clinicBranches.slug, body.branch), eq(clinicBranches.active, true)));
     if (!b) throw BRANCH_NOT_FOUND();
     const contactId = await linkContact(tx, cid, b, body, now);
     const [row] = await tx
@@ -143,7 +143,7 @@ export async function submitQuickRegistration(db: Db, slug: string, body: QuickR
       })
       .returning();
     // Audit tanpa PII (nama/nomor tidak dicatat).
-    await writeAudit(tx, { clinicId: cid, actorType: "system", actorId: null, entity: "quick_registration", entityId: row!.id, action: "quick_registration.create", after: { branch: b.slug, service: body.service, source: row!.source }, at: now });
+    await audit(tx, { clinicId: cid, actorType: "system", actorId: null, entity: "quick_registration", entityId: row!.id, action: "quick_registration.create", after: { branch: b.slug, service: body.service, source: row!.source }, at: now });
     return { id: row!.id, ticket: quickTicket(row!.id), branch: publicBranch(b) };
   });
 }
@@ -175,10 +175,11 @@ const view = (r: Reg, b: Pick<Branch, "slug" | "name">, files: RegFile[] = []): 
 
 export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quickRegistrationListQuerySchema>) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const branches = await tx.select().from(clinicBranches).orderBy(asc(clinicBranches.sort), asc(clinicBranches.name));
+    const branches = await tx.select().from(clinicBranches).where(eq(clinicBranches.clinicId, c.clinicId)).orderBy(asc(clinicBranches.sort), asc(clinicBranches.name));
     const counts = await tx
-      .select({ branchId: quickRegistrations.branchId, total: sql<number>`count(*)::int`, fresh: sql<number>`count(*) filter (where ${quickRegistrations.status} = 'new')::int` })
+      .select({ branchId: quickRegistrations.branchId, total: sql<number>`count(*)`, fresh: sql<number>`coalesce(sum(case when ${quickRegistrations.status} = 'new' then 1 else 0 end), 0)` })
       .from(quickRegistrations)
+      .where(eq(quickRegistrations.clinicId, c.clinicId))
       .groupBy(quickRegistrations.branchId);
     const branch = q.branch ? branches.find((b) => b.slug === q.branch) : undefined;
     if (q.branch && !branch) throw BRANCH_NOT_FOUND();
@@ -186,11 +187,11 @@ export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quic
       .select({ r: quickRegistrations, slug: clinicBranches.slug, name: clinicBranches.name })
       .from(quickRegistrations)
       .innerJoin(clinicBranches, eq(clinicBranches.id, quickRegistrations.branchId))
-      .where(and(branch ? eq(quickRegistrations.branchId, branch.id) : undefined, q.status ? eq(quickRegistrations.status, q.status) : undefined))
+      .where(and(eq(quickRegistrations.clinicId, c.clinicId), branch ? eq(quickRegistrations.branchId, branch.id) : undefined, q.status ? eq(quickRegistrations.status, q.status) : undefined))
       .orderBy(desc(quickRegistrations.createdAt), desc(quickRegistrations.id))
       .limit(q.limit);
     const ids = rows.map((x) => x.r.id);
-    const files = ids.length ? await tx.select().from(quickRegistrationFiles).where(inArray(quickRegistrationFiles.registrationId, ids)).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id)) : [];
+    const files = ids.length ? await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), inArray(quickRegistrationFiles.registrationId, ids))).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id)) : [];
     return {
       items: rows.map((x) => view(x.r, x, files)),
       summary: branches.map((b) => {
@@ -203,7 +204,7 @@ export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quic
 
 export async function updateQuickRegistration(c: StaffCtx, id: string, body: z.infer<typeof quickRegistrationUpdateSchema>) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const [before] = await tx.select().from(quickRegistrations).where(eq(quickRegistrations.id, id));
+    const [before] = await tx.select().from(quickRegistrations).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id)));
     if (!before) throw REG_NOT_FOUND();
     const [row] = await tx
       .update(quickRegistrations)
@@ -215,20 +216,20 @@ export async function updateQuickRegistration(c: StaffCtx, id: string, body: z.i
         ...(body.links !== undefined ? { links: body.links.filter((l, i, a) => a.findIndex((x) => x.url === l.url) === i) } : {}),
         updatedAt: c.now,
       })
-      .where(eq(quickRegistrations.id, id))
+      .where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id)))
       .returning();
     // Majukan fase lead CRM: sudah dihubungi → contacted (hanya maju dari `new`).
     if (body.status && body.status !== "new" && body.status !== "cancelled" && before.contactId) {
-      const [ct] = await tx.select().from(contacts).where(eq(contacts.id, before.contactId));
+      const [ct] = await tx.select().from(contacts).where(and(eq(contacts.clinicId, c.clinicId), eq(contacts.id, before.contactId)));
       if (ct && ct.stage === "new") {
-        await tx.update(contacts).set({ stage: "contacted", stageChangedAt: c.now, updatedAt: c.now }).where(eq(contacts.id, ct.id));
+        await tx.update(contacts).set({ stage: "contacted", stageChangedAt: c.now, updatedAt: c.now }).where(and(eq(contacts.clinicId, c.clinicId), eq(contacts.id, ct.id), eq(contacts.stage, "new")));
         await tx.insert(contactStageHistory).values({ clinicId: c.clinicId, contactId: ct.id, fromStage: "new", toStage: "contacted", mode: "manual", trigger: "quick_registration", actorType: "staff", actorId: c.staffId, at: c.now });
         await tx.insert(events).values({ clinicId: c.clinicId, type: "contact.stage_changed", payload: { contact_id: ct.id, patient_id: ct.patientId, stage: "contacted", previous_stage: "new", mode: "manual" }, createdAt: c.now });
       }
     }
-    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.update", before: { status: before.status }, after: { status: row!.status, note_changed: body.staff_note !== undefined, analysis_changed: body.analysis_note !== undefined || body.recommendations !== undefined, links_changed: body.links !== undefined }, at: c.now });
-    const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(eq(clinicBranches.id, row!.branchId));
-    const files = await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, id)).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id));
+    await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.update", before: { status: before.status }, after: { status: row!.status, note_changed: body.staff_note !== undefined, analysis_changed: body.analysis_note !== undefined || body.recommendations !== undefined, links_changed: body.links !== undefined }, at: c.now });
+    const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(and(eq(clinicBranches.clinicId, c.clinicId), eq(clinicBranches.id, row!.branchId)));
+    const files = await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, id))).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id));
     return view(row!, b!, files);
   });
 }
@@ -236,7 +237,7 @@ export async function updateQuickRegistration(c: StaffCtx, id: string, body: z.i
 /** Tambah satu tautan laporan ke pendaftaran (mis. tautan yang terbaca dari QR alat). Tautan yang sama tidak digandakan. */
 export async function addQuickLink(c: StaffCtx, id: string, body: z.infer<typeof quickLinkInputSchema>) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const [before] = await tx.select().from(quickRegistrations).where(eq(quickRegistrations.id, id));
+    const [before] = await tx.select().from(quickRegistrations).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id)));
     if (!before) throw REG_NOT_FOUND();
     const cur = before.links ?? [];
     let links = cur;
@@ -252,10 +253,10 @@ export async function addQuickLink(c: StaffCtx, id: string, body: z.infer<typeof
       }
       links = [...cur, { label, url: body.url }];
     }
-    const [row] = links === cur ? [before] : await tx.update(quickRegistrations).set({ links, updatedAt: c.now }).where(eq(quickRegistrations.id, id)).returning();
-    if (links !== cur) await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.link_add", before: { links: cur.length }, after: { links: links.length }, at: c.now });
-    const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(eq(clinicBranches.id, row!.branchId));
-    const files = await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, id)).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id));
+    const [row] = links === cur ? [before] : await tx.update(quickRegistrations).set({ links, updatedAt: c.now }).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id))).returning();
+    if (links !== cur) await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.link_add", before: { links: cur.length }, after: { links: links.length }, at: c.now });
+    const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(and(eq(clinicBranches.clinicId, c.clinicId), eq(clinicBranches.id, row!.branchId)));
+    const files = await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, id))).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id));
     return view(row!, b!, files);
   });
 }
@@ -266,7 +267,7 @@ export async function addQuickLink(c: StaffCtx, id: string, body: z.infer<typeof
  */
 export async function staffQuickIntake(c: StaffCtx, body: StaffQuickIntake) {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const [b] = await tx.select().from(clinicBranches).where(and(eq(clinicBranches.slug, body.branch), eq(clinicBranches.active, true)));
+    const [b] = await tx.select().from(clinicBranches).where(and(eq(clinicBranches.clinicId, c.clinicId), eq(clinicBranches.slug, body.branch), eq(clinicBranches.active, true)));
     if (!b) throw BRANCH_NOT_FOUND();
     const contactId = await linkContact(tx, c.clinicId, b, { name: body.name, phone: body.phone, source: "staff" }, c.now);
     const [row] = await tx
@@ -285,7 +286,7 @@ export async function staffQuickIntake(c: StaffCtx, body: StaffQuickIntake) {
         updatedAt: c.now,
       })
       .returning();
-    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: row!.id, action: "quick_registration.create", after: { branch: b.slug, source: "staff" }, at: c.now });
+    await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: row!.id, action: "quick_registration.create", after: { branch: b.slug, source: "staff" }, at: c.now });
     return view(row!, b);
   });
 }
@@ -299,9 +300,9 @@ export async function attachQuickFile(c: StaffCtx & { storage: StorageProvider }
   const fileId = randomUUID();
   const key = `${c.clinicId}/form-cepat/${id}/${fileId}.${QUICK_FILE_TYPES[mime]}`;
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const [reg] = await tx.select({ id: quickRegistrations.id }).from(quickRegistrations).where(eq(quickRegistrations.id, id));
+    const [reg] = await tx.select({ id: quickRegistrations.id }).from(quickRegistrations).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id)));
     if (!reg) throw REG_NOT_FOUND();
-    const [n] = await tx.select({ n: sql<number>`count(*)::int` }).from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, id));
+    const [n] = await tx.select({ n: sql<number>`count(*)` }).from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, id)));
     if ((n?.n ?? 0) >= MAX_QUICK_FILES) throw new AuthError(409, "too_many_files", `Satu pendaftaran maksimal ${MAX_QUICK_FILES} foto/berkas. Hapus salah satu dulu bila ingin menambah.`);
     await c.storage.put(key, data, mime);
     try {
@@ -309,7 +310,7 @@ export async function attachQuickFile(c: StaffCtx & { storage: StorageProvider }
         .insert(quickRegistrationFiles)
         .values({ id: fileId, clinicId: c.clinicId, registrationId: id, storageKey: key, contentType: mime, bytes: data.length, createdBy: c.staffId, createdAt: c.now })
         .returning();
-      await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.file_attach", after: { file_id: fileId, content_type: mime, bytes: data.length }, at: c.now });
+      await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.file_attach", after: { file_id: fileId, content_type: mime, bytes: data.length }, at: c.now });
       return fileView(row!);
     } catch (e) {
       await c.storage.remove(key);
@@ -320,7 +321,7 @@ export async function attachQuickFile(c: StaffCtx & { storage: StorageProvider }
 
 /** Isi berkas untuk staf klinik yang sama (dibuka lewat console, bukan tautan publik). */
 export async function readQuickFile(c: StaffCtx & { storage: StorageProvider }, fileId: string) {
-  const f = await c.db.withTenant(c.clinicId, async (tx) => (await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.id, fileId)))[0]);
+  const f = await c.db.withTenant(c.clinicId, async (tx) => (await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.id, fileId))))[0]);
   const data = f ? await c.storage.read?.(f.storageKey) : null;
   if (!f || !data) throw new AuthError(404, "file_not_found", "Berkas ini belum ditemukan.");
   return { data, contentType: f.contentType };
@@ -328,10 +329,10 @@ export async function readQuickFile(c: StaffCtx & { storage: StorageProvider }, 
 
 export async function removeQuickFile(c: StaffCtx & { storage: StorageProvider }, fileId: string) {
   const key = await c.db.withTenant(c.clinicId, async (tx) => {
-    const [f] = await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.id, fileId));
+    const [f] = await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.id, fileId)));
     if (!f) throw new AuthError(404, "file_not_found", "Berkas ini belum ditemukan.");
-    await tx.delete(quickRegistrationFiles).where(eq(quickRegistrationFiles.id, fileId));
-    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: f.registrationId, action: "quick_registration.file_remove", before: { file_id: fileId }, at: c.now });
+    await tx.delete(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.id, fileId)));
+    await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: f.registrationId, action: "quick_registration.file_remove", before: { file_id: fileId }, at: c.now });
     return f.storageKey;
   });
   await c.storage.remove(key);
@@ -340,14 +341,14 @@ export async function removeQuickFile(c: StaffCtx & { storage: StorageProvider }
 /** Ubah keterangan / anotasi satu foto hasil analisa. */
 export async function updateQuickFile(c: StaffCtx, fileId: string, body: z.infer<typeof quickFileUpdateSchema>): Promise<QuickFile> {
   return c.db.withTenant(c.clinicId, async (tx) => {
-    const [f] = await tx.select().from(quickRegistrationFiles).where(eq(quickRegistrationFiles.id, fileId));
+    const [f] = await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.id, fileId)));
     if (!f) throw new AuthError(404, "file_not_found", "Berkas ini belum ditemukan.");
     const [row] = await tx
       .update(quickRegistrationFiles)
       .set({ ...(body.caption !== undefined ? { caption: body.caption || null } : {}), ...(body.annotations !== undefined ? { annotations: body.annotations } : {}) })
-      .where(eq(quickRegistrationFiles.id, fileId))
+      .where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.id, fileId)))
       .returning();
-    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: f.registrationId, action: "quick_registration.file_update", after: { file_id: fileId, annotations: body.annotations?.length, caption_changed: body.caption !== undefined }, at: c.now });
+    await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: f.registrationId, action: "quick_registration.file_update", after: { file_id: fileId, annotations: body.annotations?.length, caption_changed: body.caption !== undefined }, at: c.now });
     return fileView(row!);
   });
 }
@@ -381,9 +382,9 @@ const LINK_EXPIRED = () => new AuthError(410, "upload_link_expired", "Tautan ung
 /** Buat tautan unggah untuk satu pendaftaran (berlaku UPLOAD_LINK_TTL_MINUTES menit). Token mentah hanya dikembalikan sekali. */
 export async function createUploadLink(c: StaffCtx & { secret: Uint8Array }, id: string): Promise<UploadLink> {
   await c.db.withTenant(c.clinicId, async (tx) => {
-    const [reg] = await tx.select({ id: quickRegistrations.id }).from(quickRegistrations).where(eq(quickRegistrations.id, id));
+    const [reg] = await tx.select({ id: quickRegistrations.id }).from(quickRegistrations).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id)));
     if (!reg) throw REG_NOT_FOUND();
-    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.upload_link", after: { ttl_minutes: UPLOAD_LINK_TTL_MINUTES }, at: c.now });
+    await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.upload_link", after: { ttl_minutes: UPLOAD_LINK_TTL_MINUTES }, at: c.now });
   });
   const token = randomBytes(24).toString("base64url");
   const expiresAt = new Date(c.now.getTime() + UPLOAD_LINK_TTL_MINUTES * 60_000);
@@ -404,10 +405,10 @@ export async function uploadLinkInfo(db: Db, secret: Uint8Array, token: string, 
   const l = await resolveLink(db, secret, token, now);
   const [clinic] = await db.db.select({ name: clinics.name }).from(clinics).where(eq(clinics.id, l.clinicId));
   return db.withTenant(l.clinicId, async (tx) => {
-    const [reg] = await tx.select().from(quickRegistrations).where(eq(quickRegistrations.id, l.registrationId));
+    const [reg] = await tx.select().from(quickRegistrations).where(and(eq(quickRegistrations.clinicId, l.clinicId), eq(quickRegistrations.id, l.registrationId)));
     if (!reg) throw LINK_INVALID();
-    const [b] = await tx.select({ name: clinicBranches.name }).from(clinicBranches).where(eq(clinicBranches.id, reg.branchId));
-    const [n] = await tx.select({ n: sql<number>`count(*)::int` }).from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, reg.id));
+    const [b] = await tx.select({ name: clinicBranches.name }).from(clinicBranches).where(and(eq(clinicBranches.clinicId, l.clinicId), eq(clinicBranches.id, reg.branchId)));
+    const [n] = await tx.select({ n: sql<number>`count(*)` }).from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, l.clinicId), eq(quickRegistrationFiles.registrationId, reg.id)));
     const parts = reg.name.trim().split(/\s+/);
     const patient = parts.length > 1 ? `${parts[0]} ${parts.slice(1).map((p) => `${p[0]}.`).join(" ")}` : parts[0]!;
     return { clinic_name: clinic?.name ?? "Klinik", branch_name: b?.name ?? "", patient, ticket: quickTicket(reg.id), files_count: n?.n ?? 0, max_files: MAX_QUICK_FILES, expires_at: l.expiresAt.toISOString() };
@@ -418,6 +419,6 @@ export async function uploadLinkInfo(db: Db, secret: Uint8Array, token: string, 
 export async function uploadViaLink(db: Db, secret: Uint8Array, storage: StorageProvider, token: string, data: Uint8Array, now: Date) {
   const l = await resolveLink(db, secret, token, now);
   await attachQuickFile({ db, clinicId: l.clinicId, staffId: l.createdBy, now, storage }, l.registrationId, data);
-  const [n] = await db.withTenant(l.clinicId, (tx) => tx.select({ n: sql<number>`count(*)::int` }).from(quickRegistrationFiles).where(eq(quickRegistrationFiles.registrationId, l.registrationId)));
+  const [n] = await db.withTenant(l.clinicId, (tx) => tx.select({ n: sql<number>`count(*)` }).from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, l.clinicId), eq(quickRegistrationFiles.registrationId, l.registrationId))));
   return { files_count: n?.n ?? 0, max_files: MAX_QUICK_FILES };
 }

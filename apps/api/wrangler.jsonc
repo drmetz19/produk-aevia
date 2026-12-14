@@ -1,31 +1,26 @@
-// API AEVIA di Cloudflare Workers. Lihat plans/prd-ekosistem-neon.md (Fase 2).
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
+  // API Aevia di Cloudflare Workers + D1 + R2 (lihat docs/deploy-cloudflare.md). D1 "aevia" (APAC) dan R2 "aevia-files" sudah dibuat 6 Des 2026, skema 0001 sudah terpasang.
+  "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "aevia-api",
-  "main": "src/worker.ts",
+  "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-01",
-  "compatibility_flags": ["nodejs_compat"],
-  "alias": { "@electric-sql/pglite": "./src/worker-stubs/pglite.ts" },
-  "observability": { "enabled": true },
-  // Domain sendiri (zona aevia.biz.id di akun Cloudflare yang sama). workers.dev tetap aktif sebagai cadangan.
-  "routes": [{ "pattern": "api.aevia.biz.id", "custom_domain": true }],
-  "workers_dev": true,
-  // Neon lewat Hyperdrive. `id` diisi setelah konfigurasi Hyperdrive dibuat (langkah sambung Neon, dibantu Dokter):
-  //   npx wrangler hyperdrive create aevia-neon --connection-string="<koneksi langsung Neon>"
-  // localConnectionString dipakai `wrangler dev` (Postgres lokal).
-  "hyperdrive": [
+  "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
+  "alias": {
+    "miniflare": "./src/worker/miniflare-stub.ts"
+  },
+  "d1_databases": [
     {
-      "binding": "HYPERDRIVE",
-      "id": "3489e0fa43e74c9fbc12362e04e8e7b7",
-      "localConnectionString": "postgres://aevia_owner:lokal@127.0.0.1:5432/aevia_dev"
+      "binding": "DB",
+      "database_name": "aevia",
+      "database_id": "eabaef0e-683e-4228-90aa-9bf4b31ad6d3",
+      "migrations_dir": "../../packages/db/migrations-d1"
     }
   ],
-  // Foto klinis: bucket privat, dibaca hanya lewat /v1/files/:id bertanda tangan.
-  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "aevia-files" }],
-  // Dispatcher webhook keluar + tarik BeautyCode tiap menit (retry webhook/konektor 1 dan 5 menit).
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "aevia-files" }],
   "triggers": { "crons": ["* * * * *"] },
-  // Variabel biasa. Di `wrangler dev`, .dev.vars menimpa nilai ini.
-  "vars": { "NODE_ENV": "production" }
-  // Secret (wrangler secret put): JWT_SECRET, ENCRYPTION_KEY, CRON_SECRET, ANTHROPIC_API_KEY, dan kredensial OTP
-  // (MAILKETING_API_TOKEN + OTP_FROM_EMAIL, diisi Dokter sebagai Secret di dashboard Cloudflare).
+  "vars": {
+    "NODE_ENV": "production",
+    "STORAGE_DRIVER": "r2"
+  },
+  "observability": { "enabled": true }
 }

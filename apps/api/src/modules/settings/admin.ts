@@ -1,7 +1,7 @@
-import { sql, and, asc, desc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 import type { z } from "zod";
 import { DEFAULT_SKIN_PARAMETERS } from "@aevia/core";
-import { clinicSettings, clinics, platformAdmins, staff, writeAudit, type Db } from "@aevia/db";
+import { auditLogs, clinicSettings, clinics, platformAdmins, staff, writeAudit, type Db } from "@aevia/db";
 import type { createClinicSchema } from "@aevia/core";
 import { AuthError } from "../auth/otp";
 import type { StorageProvider } from "../../storage";
@@ -31,25 +31,27 @@ export async function createClinic(c: Ctx, body: z.infer<typeof createClinicSche
   const [b] = await c.db.db.select({ id: platformAdmins.id }).from(platformAdmins).where(eq(platformAdmins.email, body.admin_email));
   if (a || b) throw new AuthError(409, "email_taken", "Email admin ini sudah terdaftar sebagai staf. Gunakan email lain.");
   const adminName = body.admin_name ?? `Admin ${body.name}`;
-  // klinik baru: id dibuat di dalam transaksi, jadi konteks RLS dipasang setelah id diketahui
-  return c.db.db.transaction(async (tx) => {
-    const [row] = await tx.insert(clinics).values({ slug: body.slug, name: body.name, brandMode: body.brand_mode, createdAt: c.now }).returning();
-    await tx.execute(sql`SELECT set_config('app.clinic_id', ${row!.id}, true)`);
-    const [adm] = await tx.insert(staff).values({ clinicId: row!.id, email: body.admin_email, name: adminName, role: "clinic_admin", createdAt: c.now }).returning();
-    await tx.insert(clinicSettings).values({ clinicId: row!.id, key: "skin_parameters", value: DEFAULT_SKIN_PARAMETERS });
-    await writeAudit(tx, {
-      clinicId: row!.id,
+  // klinik baru + admin pertama + parameter kulit + audit ditulis sekaligus dalam satu batch D1 (atomik); id dibuat lebih dulu.
+  const d = c.db.db;
+  const clinicId = crypto.randomUUID();
+  const adminId = crypto.randomUUID();
+  const [inserted] = await d.batch([
+    d.insert(clinics).values({ id: clinicId, slug: body.slug, name: body.name, brandMode: body.brand_mode, createdAt: c.now }).returning(),
+    d.insert(staff).values({ id: adminId, clinicId, email: body.admin_email, name: adminName, role: "clinic_admin", createdAt: c.now }),
+    d.insert(clinicSettings).values({ clinicId, key: "skin_parameters", value: DEFAULT_SKIN_PARAMETERS }),
+    d.insert(auditLogs).values({
+      clinicId,
       actorType: "staff",
       actorId: c.adminId,
       entity: "clinic",
-      entityId: row!.id,
+      entityId: clinicId,
       action: "clinic.create",
       before: null,
-      after: { slug: body.slug, name: body.name, brand_mode: body.brand_mode, first_admin: { id: adm!.id, email: body.admin_email } },
+      after: { slug: body.slug, name: body.name, brand_mode: body.brand_mode, first_admin: { id: adminId, email: body.admin_email } },
       at: c.now,
-    });
-    return clinicView(row!);
-  });
+    }),
+  ]);
+  return clinicView(inserted[0]!);
 }
 
 export async function verifyDomain(c: Ctx, clinicId: string, verified: boolean) {

@@ -1,4 +1,5 @@
-import type { Kernel } from "../../http/kernel";
+import type { FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import {
   LEAD_STAGES,
@@ -25,8 +26,8 @@ const apiSec: Record<string, string[]>[] = [{ apiKey: [] }, { oauth2: [] }];
 const tags = ["CRM"];
 
 /** API CRM: data kontak + fase lead. Kredensial integrasi klinik (kunci API / OAuth) dengan cakupan read:contacts / write:contacts. */
-export function registerCrmRoutes(app: Kernel, o: { ctx: AuthCtx; ad: IntegrationAuthDeps }) {
-  const a = app;
+export function registerCrmRoutes(app: FastifyInstance, o: { ctx: AuthCtx; ad: IntegrationAuthDeps }) {
+  const a = app.withTypeProvider<ZodTypeProvider>();
   const { ctx, ad } = o;
   const ic = (req: { integration?: Integration }) => ({ db: ctx.db, who: req.integration!, now: ctx.now() });
   const read = requireScope(ad, "read:contacts");

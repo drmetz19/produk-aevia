@@ -1,7 +1,11 @@
 packages:
   - apps/*
   - packages/*
+
 onlyBuiltDependencies:
   - esbuild
   - sharp
   - unrs-resolver
+
+patchedDependencies:
+  find-my-way@9.9.0: patches/find-my-way@9.9.0.patch

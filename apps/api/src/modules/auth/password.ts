@@ -82,7 +82,7 @@ export async function issuePasswordLink(ctx: AuthCtx, email: string, purpose: "s
   const now = ctx.now();
   const hourAgo = new Date(now.getTime() - 60 * 60_000);
   const [recent] = await ctx.db.db
-    .select({ n: sql<number>`count(*)::int` })
+    .select({ n: sql<number>`cast(count(*) as integer)` })
     .from(passwordTokens)
     .where(and(eq(passwordTokens.email, email), gt(passwordTokens.createdAt, hourAgo)));
   if ((recent?.n ?? 0) >= LINK_REQUESTS_PER_HOUR) {
@@ -119,20 +119,21 @@ export async function setPasswordWithToken(ctx: AuthCtx, token: string, password
     throw new AuthError(400, "password_weak", "Password tidak boleh sama dengan email.");
   }
   const passwordHash = await hashPassword(password);
-  await ctx.db.db.transaction(async (tx) => {
-    // klaim token secara atomik: dua permintaan bersamaan tidak bisa memakai link yang sama
-    const claimed = await tx
-      .update(passwordTokens)
-      .set({ usedAt: now })
-      .where(and(eq(passwordTokens.id, row.id), isNull(passwordTokens.usedAt)))
-      .returning({ id: passwordTokens.id });
-    if (claimed.length === 0) throw new AuthError(400, "link_invalid", LINK_INVALID);
-    await tx.update(passwordTokens).set({ usedAt: now }).where(and(eq(passwordTokens.email, row.email), isNull(passwordTokens.usedAt)));
-    await tx
+  const d = ctx.db.db;
+  // klaim token secara atomik (satu UPDATE bersyarat): dua permintaan bersamaan tidak bisa memakai link yang sama
+  const claimed = await d
+    .update(passwordTokens)
+    .set({ usedAt: now })
+    .where(and(eq(passwordTokens.id, row.id), isNull(passwordTokens.usedAt)))
+    .returning({ id: passwordTokens.id });
+  if (claimed.length === 0) throw new AuthError(400, "link_invalid", LINK_INVALID);
+  await d.batch([
+    d.update(passwordTokens).set({ usedAt: now }).where(and(eq(passwordTokens.email, row.email), isNull(passwordTokens.usedAt))),
+    d
       .insert(staffCredentials)
       .values({ email: row.email, passwordHash, updatedAt: now })
-      .onConflictDoUpdate({ target: staffCredentials.email, set: { passwordHash, failedAttempts: 0, lockedUntil: null, updatedAt: now } });
-  });
+      .onConflictDoUpdate({ target: staffCredentials.email, set: { passwordHash, failedAttempts: 0, lockedUntil: null, updatedAt: now } }),
+  ]);
   return session(ctx, who);
 }
 

@@ -62,6 +62,7 @@ export default async function KonsulPage({ searchParams }: Props) {
         <nav aria-label="Saring pasien" className="flex flex-wrap items-center gap-2">
           <Link href={href({ rentang: null, p: null })} className={pill(!all)} aria-current={!all ? "true" : undefined}>Hari ini</Link>
           <Link href={href({ rentang: "semua", p: null })} className={pill(all)} aria-current={all ? "true" : undefined}>Semua</Link>
+          <Link href="/ruang-konsul" className={pill(false)}>Pasien simple form</Link>
           {summary.length > 1 && (
             <>
               <span aria-hidden="true" className="mx-1 h-5 w-px bg-line-strong" />

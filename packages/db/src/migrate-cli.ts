@@ -1,13 +1,14 @@
-import { createDb, defaultPgliteDir } from "./client";
+import { createDb, defaultD1Dir } from "./client";
 
-/** pnpm db:migrate — menjalankan migrasi SQL terhadap DATABASE_URL (Postgres/Supabase) atau PGlite lokal bila kosong. Idempoten. */
-const url = process.env.DATABASE_URL || undefined;
-const d = await createDb({ url, dataDir: url ? undefined : defaultPgliteDir() });
+/**
+ * pnpm db:migrate — D1 LOKAL (folder .data/d1) untuk dev.
+ * Produksi: `wrangler d1 migrations apply aevia --remote` dari apps/api (folder migrations-d1 yang sama).
+ */
+const d = await createDb({ persistDir: defaultD1Dir() });
 try {
-  const before = (await d.db.execute(((await import("drizzle-orm")).sql)`SELECT to_regclass('public._migrations') AS t`)) as unknown as { rows: { t: string | null }[] };
   await d.migrate();
-  const applied = (await d.db.execute(((await import("drizzle-orm")).sql)`SELECT name FROM _migrations ORDER BY name`)) as unknown as { rows: { name: string }[] };
-  console.log(`Migrasi selesai (${d.driver}${url ? "" : ", lokal"}). ${applied.rows.length} migrasi tercatat; terakhir: ${applied.rows.at(-1)?.name ?? "-"}.${before.rows[0]?.t ? "" : " (database baru)"}`);
+  const applied = await d.rows<{ name: string }>((await import("drizzle-orm")).sql`SELECT name FROM _migrations ORDER BY name`);
+  console.log(`Migrasi D1 lokal selesai. ${applied.length} migrasi tercatat; terakhir: ${applied.at(-1)?.name ?? "-"}.`);
 } catch (e) {
   console.error("Migrasi gagal:", (e as Error).message);
   process.exitCode = 1;

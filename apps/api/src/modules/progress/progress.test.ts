@@ -40,7 +40,7 @@ async function staff(email: string) {
 }
 const call = (method: "GET" | "POST" | "PUT", url: string, token: string | null, payload?: object) =>
   app.inject({ method, url, payload, headers: token ? { authorization: `Bearer ${token}` } : {} });
-const eventsOf = async (type: string) => ((await db.db.execute(sql`SELECT payload FROM events WHERE type = ${type}`)) as unknown as { rows: { payload: Record<string, unknown> }[] }).rows;
+const eventsOf = async (type: string) => (await db.rows<{ payload: string }>(sql`SELECT payload FROM events WHERE type = ${type}`)).map((r) => ({ payload: JSON.parse(r.payload) as Record<string, unknown> }));
 
 async function withSignedPlan(email: string, review_at: string | null = "2026-11-15") {
   const pt = await patient("drmetz", email);
@@ -153,7 +153,7 @@ describe("pengingat", () => {
     await call("POST", "/v1/checkins", pt2, { values: { berat: 69, tidur: 3 } });
     const after = (await call("GET", "/v1/reminders", pt2)).json().reminders;
     expect(after.some((r: { kind: string }) => r.kind === "checkin")).toBe(false);
-    const rows = ((await db.db.execute(sql`SELECT due_at FROM reminders WHERE kind='checkin' AND read_at IS NULL AND message='Waktunya check-in singkat.' ORDER BY due_at DESC LIMIT 1`)) as unknown as { rows: { due_at: string | Date }[] }).rows;
+    const rows = await db.rows<{ due_at: number }>(sql`SELECT due_at FROM reminders WHERE kind='checkin' AND read_at IS NULL AND message='Waktunya check-in singkat.' ORDER BY due_at DESC LIMIT 1`);
     expect(new Date(rows[0]!.due_at).getTime()).toBe(clock.getTime() + 14 * 86_400_000);
 
     const planReminder = due.find((r: { kind: string }) => r.kind === "plan");
