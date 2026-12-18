@@ -71,7 +71,7 @@ jobs:
           gen JWT_SECRET "openssl rand -base64 48 | tr -d '\n'"
           gen ENCRYPTION_KEY "openssl rand -hex 32 | tr -d '\n'"
           gen CRON_SECRET "openssl rand -hex 24 | tr -d '\n'"
-          printf '%s' "https://aevia-console.$SUB.workers.dev" | npx wrangler secret put CONSOLE_URL >/dev/null
+          printf '%s' "https://console.aevia.biz.id" | npx wrangler secret put CONSOLE_URL >/dev/null
           # API produksi menolak jalan tanpa pengirim email kode masuk.
           if [ -z "${MAILKETING_API_TOKEN:-}" ] || [ -z "${OTP_FROM_EMAIL:-}" ]; then
             echo "::error::Isi secret repo MAILKETING_API_TOKEN dan OTP_FROM_EMAIL dulu."; exit 1
@@ -103,6 +103,6 @@ jobs:
         if: steps.gate.outputs.go == '1'
         run: |
           echo "### Aevia di Cloudflare" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Console: https://aevia-console.${{ steps.cf.outputs.sub }}.workers.dev" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Web pasien: https://aevia-web.${{ steps.cf.outputs.sub }}.workers.dev" >> "$GITHUB_STEP_SUMMARY"
-          echo "- API: https://aevia-api.${{ steps.cf.outputs.sub }}.workers.dev" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Console: https://console.aevia.biz.id (cadangan: https://aevia-console.${{ steps.cf.outputs.sub }}.workers.dev)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Web pasien: https://aevia.biz.id (cadangan: https://aevia-web.${{ steps.cf.outputs.sub }}.workers.dev)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API: https://api.aevia.biz.id (cadangan: https://aevia-api.${{ steps.cf.outputs.sub }}.workers.dev)" >> "$GITHUB_STEP_SUMMARY"
