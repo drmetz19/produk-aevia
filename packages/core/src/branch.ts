@@ -113,6 +113,8 @@ export const quickFileSchema = z.object({
   caption: z.string().nullable().default(null),
   /** Tanda titik/area di foto (koordinat 0–1 relatif ke foto). */
   annotations: z.array(annotationSchema).default([]),
+  /** Kapan berkas dibagikan ke pasien; null = belum (pasien tidak melihat berkas ini). */
+  shared_at: z.string().nullable().default(null),
 });
 export const quickFileUpdateSchema = z
   .object({ caption: z.string().trim().max(200).nullable().optional(), annotations: z.array(annotationSchema).max(50).optional() })
@@ -168,6 +170,11 @@ export const staffQuickRegistrationSchema = z.object({
   recommendations: z.array(z.string()).default([]),
   /** Tautan laporan yang bisa diklik (bisa banyak). */
   links: z.array(quickLinkSchema).default([]),
+  /** Kapan hasil dibagikan ke pasien; null = belum (pasien tidak melihat). */
+  shared_at: z.string().nullable().default(null),
+  shared_by_name: z.string().nullable().default(null),
+  /** Akun pasien yang akan menerima hasil bila dibagikan (kontak tertaut akun); null = belum tertaut akun, pasien belum bisa melihat. */
+  patient_account: z.object({ name: z.string(), email: z.string() }).nullable().default(null),
 });
 export type StaffQuickRegistration = z.infer<typeof staffQuickRegistrationSchema>;
 export const staffQuickRegistrationListSchema = z.object({
@@ -208,3 +215,23 @@ export const publicUploadInfoSchema = z.object({
 });
 export type PublicUploadInfo = z.infer<typeof publicUploadInfoSchema>;
 export const publicUploadReceiptSchema = z.object({ files_count: z.number().int(), max_files: z.number().int() });
+
+/**
+ * Hasil analisa kulit untuk PASIEN (hanya-baca): satu kunjungan Form Cepat milik pasien itu sendiri.
+ * Tidak memuat data internal (catatan staf, nomor telepon, status CRM). Berkas dibuka lewat id, tanpa kunci penyimpanan.
+ */
+export const patientAnalysisFileSchema = quickFileSchema;
+export const patientAnalysisSchema = z.object({
+  id: z.uuid(),
+  ticket: z.string(),
+  branch_name: z.string(),
+  created_at: z.string(),
+  /** Catatan dokter atas hasil analisa. */
+  analysis_note: z.string().nullable(),
+  /** Rekomendasi dokter. */
+  recommendations: z.array(z.string()),
+  links: z.array(quickLinkSchema),
+  files: z.array(patientAnalysisFileSchema),
+});
+export type PatientAnalysis = z.infer<typeof patientAnalysisSchema>;
+export const patientAnalysisListSchema = z.object({ results: z.array(patientAnalysisSchema) });

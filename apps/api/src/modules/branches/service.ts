@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 // D1: tidak ada RLS dan tidak ada transaksi interaktif. Setiap pernyataan menyaring clinic_id (penjaga withTenant
 // menolak yang tidak), dan penulisan yang harus atomik dikirim dalam satu tx.batch([...]).
 import type { z } from "zod";
@@ -21,12 +21,13 @@ import {
   type PublicBranch,
   type QuickRegistrationInput,
   type StaffQuickRegistration,
+  type PatientAnalysis,
   type quickRegistrationListQuerySchema,
   type quickFileUpdateSchema,
   type quickRegistrationUpdateSchema,
   type Annotation,
 } from "@aevia/core";
-import { contactForPatient, clinicBranches, clinicRecommendationTemplates, clinics, quickUploadLinks, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrationFiles, quickRegistrations, auditLogs, type Db, type Tx } from "@aevia/db";
+import { staff, patients, contactForPatient, clinicBranches, clinicRecommendationTemplates, clinics, quickUploadLinks, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrationFiles, quickRegistrations, auditLogs, type Db, type Tx } from "@aevia/db";
 import type { StorageProvider } from "../../storage";
 import { AuthError } from "../auth/otp";
 
@@ -42,6 +43,7 @@ const fileView = (f: RegFile): QuickFile => ({
   created_at: f.createdAt.toISOString(),
   caption: f.caption,
   annotations: f.annotations as Annotation[],
+  shared_at: f.sharedAt ? f.sharedAt.toISOString() : null,
 });
 const REG_NOT_FOUND = () => new AuthError(404, "registration_not_found", "Pendaftaran ini belum ditemukan di klinik Anda.");
 
@@ -192,7 +194,27 @@ const view = (r: Reg, b: Pick<Branch, "slug" | "name">, files: RegFile[] = []): 
   analysis_note: r.analysisNote,
   recommendations: r.recommendations,
   links: r.links ?? [],
+  shared_at: r.sharedAt ? r.sharedAt.toISOString() : null,
+  shared_by_name: null,
+  patient_account: null,
 });
+
+/** Lengkapi tampilan staf dengan akun pasien penerima hasil (kontak → pasien tertaut); null = belum tertaut akun. */
+async function decorate(tx: Tx, clinicId: string, items: StaffQuickRegistration[]) {
+  const cids = Array.from(new Set(items.map((x) => x.contact_id).filter((x): x is string => !!x)));
+  const rows = cids.length
+    ? await tx
+        .select({ cid: contacts.id, name: patients.name, email: patients.email })
+        .from(contacts)
+        .innerJoin(patients, eq(patients.id, contacts.patientId))
+        .where(and(eq(contacts.clinicId, clinicId), eq(patients.clinicId, clinicId), inArray(contacts.id, cids)))
+    : [];
+  for (const it of items) {
+    const a = rows.find((r) => r.cid === it.contact_id);
+    it.patient_account = a ? { name: a.name ?? "", email: a.email } : null;
+  }
+  return items;
+}
 
 export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quickRegistrationListQuerySchema>) {
   return c.db.withTenant(c.clinicId, async (tx) => {
@@ -213,8 +235,10 @@ export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quic
       .limit(q.limit);
     const ids = rows.map((x) => x.r.id);
     const files = ids.length ? await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), inArray(quickRegistrationFiles.registrationId, ids))).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id)) : [];
+    const sharers = Array.from(new Set(rows.map((x) => x.r.sharedBy).filter((x): x is string => !!x)));
+    const names = sharers.length ? await tx.select({ id: staff.id, name: staff.name }).from(staff).where(and(eq(staff.clinicId, c.clinicId), inArray(staff.id, sharers))) : [];
     return {
-      items: rows.map((x) => view(x.r, x, files)),
+      items: await decorate(tx, c.clinicId, rows.map((x) => ({ ...view(x.r, x, files), shared_by_name: names.find((n) => n.id === x.r.sharedBy)?.name ?? null }))),
       summary: branches.map((b) => {
         const n = counts.find((k) => k.branchId === b.id);
         return { branch_slug: b.slug, branch_name: b.name, kind: b.kind, total: n?.total ?? 0, new: n?.fresh ?? 0 };
@@ -251,7 +275,7 @@ export async function updateQuickRegistration(c: StaffCtx, id: string, body: z.i
     await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.update", before: { status: before.status }, after: { status: row!.status, note_changed: body.staff_note !== undefined, analysis_changed: body.analysis_note !== undefined || body.recommendations !== undefined, links_changed: body.links !== undefined }, at: c.now });
     const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(and(eq(clinicBranches.clinicId, c.clinicId), eq(clinicBranches.id, row!.branchId)));
     const files = await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, id))).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id));
-    return view(row!, b!, files);
+    return (await decorate(tx, c.clinicId, [view(row!, b!, files)]))[0]!;
   });
 }
 
@@ -278,7 +302,7 @@ export async function addQuickLink(c: StaffCtx, id: string, body: z.infer<typeof
     if (links !== cur) await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.link_add", before: { links: cur.length }, after: { links: links.length }, at: c.now });
     const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(and(eq(clinicBranches.clinicId, c.clinicId), eq(clinicBranches.id, row!.branchId)));
     const files = await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, id))).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id));
-    return view(row!, b!, files);
+    return (await decorate(tx, c.clinicId, [view(row!, b!, files)]))[0]!;
   });
 }
 
@@ -442,4 +466,114 @@ export async function uploadViaLink(db: Db, secret: Uint8Array, storage: Storage
   await attachQuickFile({ db, clinicId: l.clinicId, staffId: l.createdBy, now, storage }, l.registrationId, data);
   const [n] = await db.withTenant(l.clinicId, (tx) => tx.select({ n: sql<number>`count(*)` }).from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, l.clinicId), eq(quickRegistrationFiles.registrationId, l.registrationId))));
   return { files_count: n?.n ?? 0, max_files: MAX_QUICK_FILES };
+}
+
+/** Dokter membagikan hasil ke pasien (atau menariknya kembali). Dicatat: siapa dan kapan; idempoten. */
+export async function setQuickShared(c: StaffCtx, id: string, share: boolean) {
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const [before] = await tx.select().from(quickRegistrations).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id)));
+    if (!before) throw REG_NOT_FOUND();
+    const already = share ? before.sharedAt !== null : before.sharedAt === null;
+    const [row] = already
+      ? [before]
+      : await tx
+          .update(quickRegistrations)
+          .set(share ? { sharedAt: c.now, sharedBy: c.staffId, updatedAt: c.now } : { sharedAt: null, sharedBy: null, updatedAt: c.now })
+          .where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id)))
+          .returning();
+    // Gerbang per berkas: membagikan = membuka semua berkas yang belum dibuka (termasuk yang masuk lewat tautan QR setelah
+    // pembagian pertama); menarik kembali = menutup semuanya lagi.
+    const opened = share
+      ? await tx.update(quickRegistrationFiles).set({ sharedAt: c.now }).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, id), isNull(quickRegistrationFiles.sharedAt))).returning({ id: quickRegistrationFiles.id })
+      : await tx.update(quickRegistrationFiles).set({ sharedAt: null }).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, id), isNotNull(quickRegistrationFiles.sharedAt))).returning({ id: quickRegistrationFiles.id });
+    if (!already || opened.length) await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: share ? "quick_registration.share" : "quick_registration.unshare", before: { shared: !share }, after: { shared: share, files: opened.length }, at: c.now });
+    const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(and(eq(clinicBranches.clinicId, c.clinicId), eq(clinicBranches.id, row!.branchId)));
+    const files = await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, id))).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id));
+    const out = (await decorate(tx, c.clinicId, [view(row!, b!, files)]))[0]!;
+    if (row!.sharedBy) {
+      const [s] = await tx.select({ name: staff.name }).from(staff).where(and(eq(staff.clinicId, c.clinicId), eq(staff.id, row!.sharedBy)));
+      out.shared_by_name = s?.name ?? null;
+    }
+    return out;
+  });
+}
+
+// ---- Pasien melihat hasil analisanya sendiri (hanya-baca) ----
+type PatientCtx = { db: Db; clinicId: string; patientId: string };
+const ANALYSIS_NOT_FOUND = () => new AuthError(404, "file_not_found", "Berkas ini belum ditemukan.");
+
+/**
+ * Kontak CRM milik pasien ini di klinik ini. Satu-satunya jembatan pasien → pendaftaran Form Cepat adalah
+ * contacts.patient_id. Tautan itu hanya terbentuk lewat bukti kuat (pasien login saat mendaftar, atau staf menautkan);
+ * email yang diketik di form publik tidak pernah menautkan. Tanpa tautan itu pasien tidak melihat apa pun.
+ */
+async function patientContactId(tx: Tx, c: PatientCtx): Promise<string | null> {
+  const [ct] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.clinicId, c.clinicId), eq(contacts.patientId, c.patientId)));
+  return ct?.id ?? null;
+}
+
+/**
+ * Hasil analisa pasien, terbaru dulu. Hanya kunjungan yang (a) milik kontak pasien ini di kliniknya,
+ * (b) tidak dibatalkan, dan (c) sudah berisi hasil yang dicatat staf (foto, catatan, rekomendasi, atau tautan laporan).
+ * Pendaftaran publik kosong tidak muncul, jadi orang lain tak bisa menyelipkan isi lewat form dengan nomor/email pasien.
+ */
+export async function listPatientAnalyses(c: PatientCtx): Promise<PatientAnalysis[]> {
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const contactId = await patientContactId(tx, c);
+    if (!contactId) return [];
+    const rows = await tx
+      .select({ r: quickRegistrations, branchName: clinicBranches.name })
+      .from(quickRegistrations)
+      .innerJoin(clinicBranches, eq(clinicBranches.id, quickRegistrations.branchId))
+      .where(
+        and(
+          eq(quickRegistrations.clinicId, c.clinicId),
+          eq(quickRegistrations.contactId, contactId),
+          ne(quickRegistrations.status, "cancelled"),
+          isNotNull(quickRegistrations.sharedAt),
+          // hanya kunjungan yang sudah berisi hasil catatan staf; disaring di SQL supaya limit tidak terpotong oleh baris kosong
+          or(
+            and(isNotNull(quickRegistrations.analysisNote), ne(quickRegistrations.analysisNote, "")),
+            ne(quickRegistrations.recommendations, sql`'[]'`),
+            ne(quickRegistrations.links, sql`'[]'`),
+            exists(tx.select({ x: sql`1` }).from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, quickRegistrations.id), isNotNull(quickRegistrationFiles.sharedAt)))),
+          ),
+        ),
+      )
+      .orderBy(desc(quickRegistrations.createdAt), desc(quickRegistrations.id))
+      .limit(100);
+    const ids = rows.map((x) => x.r.id);
+    const files = ids.length
+      ? await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), inArray(quickRegistrationFiles.registrationId, ids), isNotNull(quickRegistrationFiles.sharedAt))).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id))
+      : [];
+    return rows
+      .map((x) => ({
+        id: x.r.id,
+        ticket: quickTicket(x.r.id),
+        branch_name: x.branchName,
+        created_at: x.r.createdAt.toISOString(),
+        analysis_note: x.r.analysisNote,
+        recommendations: x.r.recommendations,
+        links: x.r.links ?? [],
+        files: files.filter((f) => f.registrationId === x.r.id).map(fileView),
+      }))
+      .filter((x) => x.files.length > 0 || x.analysis_note || x.recommendations.length > 0 || x.links.length > 0); // jaring pengaman; penyaring utama di SQL
+  });
+}
+
+/** Isi satu berkas hasil analisa, hanya bila berkas itu milik kunjungan pasien ini. Selain itu 404 (tidak membedakan "bukan milikmu" dari "tidak ada"). */
+export async function readPatientAnalysisFile(c: PatientCtx & { storage: StorageProvider }, fileId: string) {
+  const f = await c.db.withTenant(c.clinicId, async (tx) => {
+    const contactId = await patientContactId(tx, c);
+    if (!contactId) return undefined;
+    const [row] = await tx
+      .select({ f: quickRegistrationFiles, status: quickRegistrations.status })
+      .from(quickRegistrationFiles)
+      .innerJoin(quickRegistrations, eq(quickRegistrations.id, quickRegistrationFiles.registrationId))
+      .where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.id, fileId), eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.contactId, contactId), isNotNull(quickRegistrations.sharedAt), isNotNull(quickRegistrationFiles.sharedAt)));
+    return row && row.status !== "cancelled" ? row.f : undefined;
+  });
+  const data = f ? await c.storage.read?.(f.storageKey) : null;
+  if (!f || !data) throw ANALYSIS_NOT_FOUND();
+  return { data, contentType: f.contentType };
 }
