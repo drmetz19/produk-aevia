@@ -138,6 +138,11 @@ npx wrangler dev --var NODE_ENV:development # API di :8787, D1 dan R2 lokal; kod
 
 Web/console: `pnpm build:cf` lalu `npx wrangler dev --var API_URL:http://localhost:8787 --var API_PUBLIC_URL:http://localhost:8787`.
 
+## Sebelum dan sesudah merge hotfix tautan kontak (PR #14)
+
+1. **Sebelum merge**: dari `apps/api` jalankan `npx wrangler d1 migrations list aevia --remote` (hanya membaca) dan pastikan `0001_base.sql` dan `0002_branches_quick_form.sql` tercatat terpasang. Merge ke main menjalankan migrasi `0003` (indeks, `IF NOT EXISTS`) di D1 produksi lewat workflow deploy.
+2. **Segera setelah merge**: isi `CLIENT_IP_SECRET` dengan nilai yang sama di tiga Worker (lihat bagian di bawah). Tanpa itu pembatas IP dilonggarkan, dan semua pengunjung web berbagi satu jatah per alamat keluar Worker (hanya pagar per nomor yang efektif).
+
 ## Pembatas laju Form Cepat (CLIENT_IP_SECRET)
 
 Form Cepat dan tautan unggah QR bersifat publik, jadi dibatasi per pengunjung. Web dan console memanggil API dari Worker ke Worker, sehingga bagi API semua pengunjung tiba dari alamat keluar yang sama. Agar tiap pengunjung punya jatah sendiri, web dan console meneruskan IP pengunjung lewat header `x-aevia-client-ip` bersama `x-aevia-client-ip-secret`, dan API hanya memercayainya bila rahasia itu sama dengan env `CLIENT_IP_SECRET`.

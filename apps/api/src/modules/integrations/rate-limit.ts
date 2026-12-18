@@ -13,7 +13,15 @@ export class TokenBucketLimiter {
   private buckets = new Map<string, { tokens: number; at: number }>();
   constructor(private cfg: RateLimitConfig = DEFAULT_RATE_LIMIT) {}
 
+  /** Buang bucket yang sudah penuh lagi (tidak ada bedanya dengan bucket baru) supaya memori tidak tumbuh tanpa batas. */
+  private sweep(nowMs: number) {
+    for (const [k, b] of this.buckets) {
+      if (b.tokens + (Math.max(0, nowMs - b.at) / 1000) * this.cfg.perSecond >= this.cfg.capacity) this.buckets.delete(k);
+    }
+  }
+
   take(key: string, nowMs: number): { ok: true } | { ok: false; retryAfterSeconds: number } {
+    if (this.buckets.size > 500) this.sweep(nowMs);
     const b = this.buckets.get(key) ?? { tokens: this.cfg.capacity, at: nowMs };
     const elapsed = Math.max(0, nowMs - b.at) / 1000;
     b.tokens = Math.min(this.cfg.capacity, b.tokens + elapsed * this.cfg.perSecond);

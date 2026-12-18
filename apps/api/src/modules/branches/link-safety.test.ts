@@ -173,4 +173,23 @@ describe("penautan kontak ↔ akun pasien", () => {
     const n = await db.rows<{ n: number }>(sql`SELECT count(*) AS n FROM contacts WHERE phone = '6281283000003'`);
     expect(n[0]!.n).toBe(1);
   });
+
+  it("pasien login mengirim beberapa form serentak (belum punya kontak): tidak ada 500, satu kontak untuk akunnya", async () => {
+    const tok = await patientLogin("serentak@contoh.test");
+    const pid = await patientIdOf("serentak@contoh.test");
+    const rs = await Promise.all([1, 2, 3].map((i) => publicPost(form({ name: "Serentak", phone: `0812 8500 000${i}` }), `8.8.7.${i}`, { authorization: `Bearer ${tok}` })));
+    expect(rs.map((r) => r.statusCode)).toEqual([201, 201, 201]);
+    const n = await db.rows<{ n: number }>(sql`SELECT count(*) AS n FROM contacts WHERE patient_id = ${pid}`);
+    expect(n[0]!.n).toBe(1);
+  });
+
+  it("pesan batas per nomor tidak menyebut 'perangkat ini'", async () => {
+    let msg = "";
+    for (let i = 0; i < 7; i++) {
+      const r = await publicPost(form({ name: "Banjir", phone: "0812 8600 0001" }), `8.8.6.${i}`);
+      if (r.statusCode === 429) msg = r.json().message;
+    }
+    expect(msg).toContain("Nomor ini");
+    expect(msg).not.toContain("perangkat ini");
+  });
 });

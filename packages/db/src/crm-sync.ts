@@ -89,8 +89,15 @@ export async function contactForPatient(tx: Tx, clinicId: string, patientId: str
   const id = crypto.randomUUID();
   const ins = tx.insert(contacts).values({ id, clinicId, patientId, name: p.name, email: taken ? null : email, source: "aevia", stage: st, stageChangedAt: at, createdAt: at, updatedAt: at });
   const hist = tx.insert(contactStageHistory).values({ clinicId, contactId: id, fromStage: null, toStage: st, mode: "auto", trigger, at });
-  if (emit) await tx.batch([ins, hist, tx.insert(events).values({ clinicId, type: "contact.created", payload: { contact_id: id, patient_id: patientId, stage: st }, createdAt: at })]);
-  else await tx.batch([ins, hist]);
+  try {
+    if (emit) await tx.batch([ins, hist, tx.insert(events).values({ clinicId, type: "contact.created", payload: { contact_id: id, patient_id: patientId, stage: st }, createdAt: at })]);
+    else await tx.batch([ins, hist]);
+  } catch (e) {
+    // Dua permintaan serentak untuk pasien yang sama: indeks unik contacts.patient_id menolak yang kedua (batch atomik, tanpa sisa).
+    const [won] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.clinicId, clinicId), eq(contacts.patientId, patientId)));
+    if (!won) throw e;
+    return won.id;
+  }
   return id;
 }
 
