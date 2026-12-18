@@ -26,7 +26,7 @@ import {
   type quickRegistrationUpdateSchema,
   type Annotation,
 } from "@aevia/core";
-import { clinicBranches, clinicRecommendationTemplates, clinics, quickUploadLinks, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrationFiles, quickRegistrations, auditLogs, type Db, type Tx } from "@aevia/db";
+import { contactForPatient, clinicBranches, clinicRecommendationTemplates, clinics, quickUploadLinks, contactStageHistory, contacts, events, findClinicBySlug, quickRegistrationFiles, quickRegistrations, auditLogs, type Db, type Tx } from "@aevia/db";
 import type { StorageProvider } from "../../storage";
 import { AuthError } from "../auth/otp";
 
@@ -73,56 +73,77 @@ export async function listPublicBranches(db: Db, slug: string): Promise<PublicBr
 }
 
 /**
- * Tautkan pendaftaran ke kontak CRM (dicocokkan lewat nomor WhatsApp, lalu email).
- * Kontak baru mulai di fase `new` dengan sumber website/walk_in; kontak lama hanya ditambah tag cabang (fase tidak diubah).
+ * Tautkan pendaftaran ke kontak CRM. Aturan keamanan (nomor/email di form publik tidak terverifikasi):
+ * - Pendaftar login sebagai pasien (token sah, klinik sama): pakai kontak akun itu sendiri (dibuat bila belum ada).
+ *   Nomor di form TIDAK ditulis ke kontak akun, supaya akun tak bisa "mengklaim" nomor orang lain.
+ * - Tanpa login: cocokkan HANYA lewat nomor, dan HANYA dengan kontak yang belum tertaut akun pasien. Email di form
+ *   tidak pernah dipakai mencocokkan atau disimpan di kontak (tinggal di pendaftaran), jadi tak bisa dipakai menaruh
+ *   email penyerang pada kontak yang nanti diadopsi akunnya. Nomor milik kontak yang sudah tertaut akun → pendaftaran
+ *   tidak ditautkan ke kontak mana pun (null) sampai dikonfirmasi; tidak pernah masuk ke akun lain.
+ * Kontak baru mulai di fase `new`; kontak lama hanya ditambah tag cabang (fase tidak diubah).
  */
-type ContactInput = Pick<QuickRegistrationInput, "name" | "phone"> & { email?: string; utm?: Record<string, string>; source: "form" | "qr" | "staff" };
-async function linkContact(tx: Tx, cid: string, b: Branch, body: ContactInput, now: Date): Promise<string> {
+type ContactInput = Pick<QuickRegistrationInput, "name" | "phone"> & { utm?: Record<string, string>; source: "form" | "qr" | "staff" };
+async function linkContact(tx: Tx, cid: string, b: Branch, body: ContactInput, now: Date, patientId: string | null = null): Promise<string | null> {
   const tags = ["form-cepat", `cabang:${b.slug}`];
-  const [byPhone] = await tx.select().from(contacts).where(and(eq(contacts.clinicId, cid), eq(contacts.phone, body.phone)));
-  const byEmail = !byPhone && body.email ? (await tx.select().from(contacts).where(and(eq(contacts.clinicId, cid), eq(contacts.email, body.email))))[0] : undefined;
-  const existing = byPhone ?? byEmail;
+  let existing: typeof contacts.$inferSelect | undefined;
+  if (patientId) {
+    const id = await contactForPatient(tx, cid, patientId, now, "quick_registration", true);
+    if (!id) return null;
+    [existing] = await tx.select().from(contacts).where(and(eq(contacts.clinicId, cid), eq(contacts.id, id)));
+  } else {
+    [existing] = await tx.select().from(contacts).where(and(eq(contacts.clinicId, cid), eq(contacts.phone, body.phone)));
+    if (existing?.patientId) return null; // nomor milik kontak yang tertaut akun: butuh konfirmasi, jangan ditautkan
+  }
   if (existing) {
     const merged = Array.from(new Set([...existing.tags, ...tags]));
     await tx.batch([
       tx
         .update(contacts)
-        .set({ tags: merged, name: existing.name ?? body.name, phone: existing.phone ?? body.phone, updatedAt: now })
+        .set({ tags: merged, ...(patientId ? {} : { name: existing.name ?? body.name, phone: existing.phone ?? body.phone }), updatedAt: now })
         .where(and(eq(contacts.clinicId, cid), eq(contacts.id, existing.id))),
       tx.insert(events).values({ clinicId: cid, type: "contact.updated", payload: { contact_id: existing.id, patient_id: existing.patientId }, createdAt: now }),
     ]);
     return existing.id;
   }
   const id = randomUUID();
-  await tx.batch([
-    tx.insert(contacts).values({
-      id,
-      clinicId: cid,
-      name: body.name,
-      phone: body.phone,
-      email: body.email ?? null,
-      source: b.kind === "online" ? "website" : body.source === "form" ? "website" : "walk_in",
-      sourceDetail: `Form Cepat · ${b.name}`,
-      utm: body.utm ?? {},
-      tags,
-      stage: "new",
-      stageChangedAt: now,
-      createdAt: now,
-      updatedAt: now,
-    }),
-    tx.insert(contactStageHistory).values({ clinicId: cid, contactId: id, fromStage: null, toStage: "new", mode: "auto", trigger: "quick_registration", actorType: "system", at: now }),
-    tx.insert(events).values({ clinicId: cid, type: "contact.created", payload: { contact_id: id, stage: "new" }, createdAt: now }),
-  ]);
+  try {
+    await tx.batch([
+      tx.insert(contacts).values({
+        id,
+        clinicId: cid,
+        name: body.name,
+        phone: body.phone,
+        email: null,
+        source: b.kind === "online" ? "website" : body.source === "form" ? "website" : "walk_in",
+        sourceDetail: `Form Cepat · ${b.name}`,
+        utm: body.utm ?? {},
+        tags,
+        stage: "new",
+        stageChangedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      }),
+      tx.insert(contactStageHistory).values({ clinicId: cid, contactId: id, fromStage: null, toStage: "new", mode: "auto", trigger: "quick_registration", actorType: "system", at: now }),
+      tx.insert(events).values({ clinicId: cid, type: "contact.created", payload: { contact_id: id, stage: "new" }, createdAt: now }),
+    ]);
+  } catch (e) {
+    // Dua kiriman bersamaan dengan nomor sama: indeks unik contacts_phone menolak yang kedua. Batch D1 atomik (tidak ada sisa),
+    // jadi pakai kontak pemenang. Bila bukan karena itu, lempar ulang.
+    const [won] = await tx.select().from(contacts).where(and(eq(contacts.clinicId, cid), eq(contacts.phone, body.phone)));
+    if (!won) throw e;
+    return won.patientId ? null : won.id;
+  }
   return id;
 }
 
-export async function submitQuickRegistration(db: Db, slug: string, body: QuickRegistrationInput, now: Date, simulation = false) {
+/** patient: pasien yang login (token sudah diverifikasi rute); hanya dipakai bila klinik token = klinik form. */
+export async function submitQuickRegistration(db: Db, slug: string, body: QuickRegistrationInput, now: Date, simulation = false, patient: { id: string; clinicId: string } | null = null) {
   if (body.website) throw new AuthError(400, "bad_request", "Ada bagian yang belum terisi atau belum sesuai. Mohon periksa kembali.");
   const cid = await clinicId(db, slug);
   return db.withTenant(cid, async (tx) => {
     const [b] = await tx.select().from(clinicBranches).where(and(eq(clinicBranches.clinicId, cid), eq(clinicBranches.slug, body.branch), eq(clinicBranches.active, true)));
     if (!b) throw BRANCH_NOT_FOUND();
-    const contactId = await linkContact(tx, cid, b, body, now);
+    const contactId = await linkContact(tx, cid, b, body, now, patient && patient.clinicId === cid ? patient.id : null);
     const [row] = await tx
       .insert(quickRegistrations)
       .values({

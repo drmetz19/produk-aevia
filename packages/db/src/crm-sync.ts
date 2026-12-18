@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Tx } from "./client";
-import { assessments, carePlans, consultationRequests, consultations, contactStageHistory, contacts, events, patients } from "./schema";
+import { assessments, carePlans, consultationRequests, consultations, contactStageHistory, contacts, events, patients, quickRegistrations } from "./schema";
 
 /**
  * Sinkron CRM otomatis (dulu trigger Postgres di migrasi 0015; D1/SQLite tidak punya plpgsql).
@@ -72,7 +72,11 @@ export async function contactForPatient(tx: Tx, clinicId: string, patientId: str
   if (!p) return null;
   const st = await patientLeadStage(tx, clinicId, patientId);
   const email = p.email.toLowerCase();
-  const [byEmail] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.clinicId, clinicId), eq(contacts.email, email), isNull(contacts.patientId)));
+  const [cand] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.clinicId, clinicId), eq(contacts.email, email), isNull(contacts.patientId)));
+  // Email di kontak belum tentu terverifikasi (bisa dari form/CRM). Kontak yang sudah punya kunjungan Form Cepat
+  // (berisi hasil analisa) TIDAK diadopsi lewat email; tautkan manual oleh staf bila memang orang yang sama.
+  const [visit] = cand ? await tx.select({ id: quickRegistrations.id }).from(quickRegistrations).where(and(eq(quickRegistrations.clinicId, clinicId), eq(quickRegistrations.contactId, cand.id))).limit(1) : [];
+  const byEmail = visit ? undefined : cand;
   if (byEmail) {
     await tx
       .update(contacts)

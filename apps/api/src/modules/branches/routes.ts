@@ -21,13 +21,38 @@ import {
   staffQuickRegistrationListSchema,
   staffQuickRegistrationSchema,
 } from "@aevia/core";
+import { timingSafeEqual } from "node:crypto";
+import type { FastifyRequest } from "fastify";
 import { requireRole } from "../auth/guard";
+import { verifyToken } from "../auth/tokens";
 import { AuthError } from "../auth/otp";
 import type { AuthCtx } from "../auth/service";
 import type { StorageProvider } from "../../storage";
 import { TokenBucketLimiter } from "../integrations/rate-limit";
 import * as svc from "./service";
 
+/**
+ * IP klien untuk pembatas laju. Header x-aevia-client-ip (diteruskan web/console) HANYA dipercaya bila disertai
+ * x-aevia-client-ip-secret yang sama dengan env CLIENT_IP_SECRET. Tanpa itu: cf-connecting-ip, lalu req.ip.
+ * `trusted` = IP berasal dari web/console yang terbukti (secret cocok), jadi mewakili satu pengunjung.
+ * Tanpa secret, panggilan web→API (Worker ke Worker) tiba dari alamat keluar yang sama untuk SEMUA pengunjung, jadi
+ * IP itu tidak mewakili pengunjung: pembatas IP dilonggarkan (hanya pagar banjir) dan pagar per nomor tetap berlaku.
+ */
+function clientIp(req: FastifyRequest): { ip: string; trusted: boolean } {
+  const secret = process.env.CLIENT_IP_SECRET;
+  const given = req.headers["x-aevia-client-ip-secret"];
+  const fwd = req.headers["x-aevia-client-ip"];
+  if (secret && typeof given === "string" && typeof fwd === "string" && fwd.length <= 64) {
+    const a = Buffer.from(secret);
+    const b = Buffer.from(given);
+    if (a.length === b.length && timingSafeEqual(a, b)) {
+      const ip = fwd.split(",")[0]!.trim();
+      if (ip) return { ip, trusted: true };
+    }
+  }
+  const cf = req.headers["cf-connecting-ip"];
+  return { ip: (typeof cf === "string" && cf.length <= 64 ? cf.trim() : "") || req.ip, trusted: false };
+}
 const slugParam = z.object({ slug: z.string().min(1).max(64) });
 const idParam = z.object({ id: z.uuid() });
 const fileParam = z.object({ fileId: z.uuid() });
@@ -38,6 +63,10 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
   const guard = requireRole(ctx.secret, ctx.now, "professional", "clinic_admin");
   // Pagar kasar anti-spam per IP (memori proses; lihat catatan di rate-limit.ts): 10 kiriman, isi ulang 1/menit.
   const limiter = new TokenBucketLimiter({ capacity: 10, perSecond: 1 / 60 });
+  // IP tak terbukti mewakili pengunjung (CLIENT_IP_SECRET kosong/tidak cocok): longgar agar pengunjung sah tidak saling mengunci.
+  const looseLimiter = new TokenBucketLimiter({ capacity: 60, perSecond: 1 });
+  // Pagar per nomor WhatsApp (tidak bergantung IP): 5 kiriman, isi ulang 1 per 5 menit.
+  const phoneLimiter = new TokenBucketLimiter({ capacity: 5, perSecond: 1 / 300 });
   const sc = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({ db: ctx.db, clinicId: req.principal!.clinic_id!, staffId: req.principal!.sub, now: ctx.now() });
 
   app.get(
@@ -49,15 +78,20 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
     "/v1/clinics/:slug/quick-registrations",
     { schema: { tags: ["cabang"], summary: "Kirim Form Cepat (tanpa login). Membuat/menautkan kontak CRM lewat nomor WhatsApp.", params: slugParam, body: quickRegistrationInputSchema, response: { 201: quickRegistrationReceiptSchema } } },
     async (req, reply) => {
-      // Web pasien meneruskan IP pengunjung (server action Next memanggil API dari IP servernya sendiri).
-      const fwd = req.headers["x-aevia-client-ip"];
-      const ip = (typeof fwd === "string" && fwd.length <= 64 ? fwd.split(",")[0]!.trim() : "") || req.ip;
-      const lim = limiter.take(`${ip}:${req.params.slug}`, ctx.now().getTime());
-      if (!lim.ok) {
-        reply.header("retry-after", String(lim.retryAfterSeconds));
+      const { ip, trusted } = clientIp(req);
+      const nowMs = ctx.now().getTime();
+      const lim = (trusted ? limiter : looseLimiter).take(`${ip}:${req.params.slug}`, nowMs);
+      const limPhone = lim.ok ? phoneLimiter.take(`${req.params.slug}:${req.body.phone}`, nowMs) : lim;
+      const blocked = !lim.ok ? lim : !limPhone.ok ? limPhone : null;
+      if (blocked && !blocked.ok) {
+        reply.header("retry-after", String(blocked.retryAfterSeconds));
         throw new AuthError(429, "too_many_requests", "Terlalu banyak pendaftaran dari perangkat ini. Silakan coba lagi beberapa menit lagi.");
       }
-      return reply.code(201).send(await svc.submitQuickRegistration(ctx.db, req.params.slug, req.body, ctx.now()));
+      // Token pasien opsional: pendaftar yang login boleh menautkan kunjungan ke akunnya sendiri (lihat linkContact).
+      const h = req.headers.authorization;
+      const pr = h?.startsWith("Bearer ") ? await verifyToken(ctx.secret, h.slice(7), ctx.now()) : null;
+      const patient = pr && pr.role === "patient" && pr.clinic_id ? { id: pr.sub, clinicId: pr.clinic_id } : null;
+      return reply.code(201).send(await svc.submitQuickRegistration(ctx.db, req.params.slug, req.body, ctx.now(), false, patient));
     },
   );
   app.get(
@@ -93,6 +127,7 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
   );
   // Tautan/QR unggah dari HP: staf membuat tautan; siapa pun yang memegang tautan (mis. tablet analyzer) bisa mengunggah sampai kedaluwarsa.
   const upLimiter = new TokenBucketLimiter({ capacity: 30, perSecond: 1 / 10 });
+  const upLooseLimiter = new TokenBucketLimiter({ capacity: 200, perSecond: 2 });
   app.post(
     "/v1/staff/quick-registrations/:id/upload-link",
     { schema: { tags: ["cabang"], summary: "Buat tautan/QR unggah hasil analisa dari HP (berlaku 2 jam).", params: idParam, response: { 201: uploadLinkSchema, 404: errorSchema } }, preHandler: guard },
@@ -110,9 +145,8 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
     "/v1/upload-links/:token/files",
     { schema: { tags: ["cabang"], summary: "Unggah satu berkas lewat tautan (publik, tanpa login).", params: tokenParam, response: { 201: publicUploadReceiptSchema, 404: errorSchema, 410: errorSchema } }, bodyLimit: MAX_QUICK_FILE_BYTES + 1024 },
     async (req, reply) => {
-      const fwd = req.headers["x-aevia-client-ip"];
-      const ip = (typeof fwd === "string" && fwd.length <= 64 ? fwd.split(",")[0]!.trim() : "") || req.ip;
-      const lim = upLimiter.take(`${ip}:upload`, ctx.now().getTime());
+      const { ip, trusted } = clientIp(req);
+      const lim = (trusted ? upLimiter : upLooseLimiter).take(`${ip}:upload`, ctx.now().getTime());
       if (!lim.ok) {
         reply.header("retry-after", String(lim.retryAfterSeconds));
         throw new AuthError(429, "too_many_requests", "Terlalu banyak unggahan dari perangkat ini. Coba lagi sebentar lagi.");

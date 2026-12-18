@@ -100,7 +100,11 @@ export async function upsertContact(c: Ctx, body: z.infer<typeof contactUpsertSc
     const { stage: initial, ...fields } = body;
 
     if (existing) {
-      await requireUnique(tx, c, existing.id, body.email, body.phone);
+      // Dicocokkan hanya lewat nomor: email dari sumber luar (mis. lead form iklan) belum terbukti milik pemilik nomor.
+      // Menimpanya membuka jalan mengadopsi kontak lewat email saat login. Email hanya boleh diisi bila cocok lewat ref/email.
+      const phoneOnly = !byRef && !byEmail;
+      if (phoneOnly) delete fields.email;
+      await requireUnique(tx, c, existing.id, phoneOnly ? undefined : body.email, body.phone);
       const p = patch(fields);
       const [row] = await tx.update(contacts).set({ ...p, updatedAt: c.now }).where(and(mine(c), eq(contacts.id, existing.id))).returning();
       await audit(tx, c, existing.id, "integration.contact.update", null, { matched_by: byRef ? "external_ref" : byEmail ? "email" : "phone", fields: changedKeys(p) });
