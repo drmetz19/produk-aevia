@@ -1,5 +1,5 @@
 /**
- * Penjaga isolasi antarklinik untuk D1 (pengganti Row-Level Security Postgres).
+ * Penjaga isolasi antarklinik untuk D1 (D1 tidak punya Row-Level Security).
  * Dipasang sebagai logger drizzle pada koneksi withTenant: dipanggil SEBELUM pernyataan dijalankan, dan melempar
  * galat bila pernyataan menyentuh tabel ber-clinic_id tanpa menyebut kolom clinic_id dengan nilai klinik ini.
  * Aturan ini sengaja ketat: SELECT/UPDATE/DELETE wajib menyaring clinic_id, INSERT wajib mengisinya.

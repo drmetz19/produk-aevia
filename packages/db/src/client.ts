@@ -26,7 +26,7 @@ export interface Db {
   ownerTx<T>(clinicId: string, fn: (tx: Tx) => Promise<T>): Promise<T>;
   /**
    * Jalankan fn dengan koneksi BERPENJAGA klinik: setiap pernyataan yang menyentuh tabel ber-clinic_id wajib
-   * menyaring/menulis clinic_id klinik ini; bila tidak, pernyataan ditolak sebelum dijalankan (pengganti RLS Postgres).
+   * menyaring/menulis clinic_id klinik ini; bila tidak, pernyataan ditolak sebelum dijalankan (D1 tidak punya RLS).
    */
   withTenant<T>(clinicId: string, fn: (tx: Tx) => Promise<T>): Promise<T>;
   /** Jalankan SQL mentah dan kembalikan barisnya. */

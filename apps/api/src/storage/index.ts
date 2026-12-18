@@ -13,7 +13,7 @@ export interface SignedUrlInput {
 
 /** Penyimpanan berkas. Akses HANYA lewat URL bertanda tangan berumur pendek. */
 export interface StorageProvider {
-  driver: "local" | "supabase" | "r2";
+  driver: "local" | "r2";
   put(key: string, data: Uint8Array, contentType: string): Promise<void>;
   remove(key: string): Promise<void>;
   /** Dibaca API untuk melayani berkas (foto lewat URL bertanda tangan; aset merek lewat endpoint publik). */
@@ -66,37 +66,6 @@ export function createLocalStorage(opts: { dir?: string; secret: Uint8Array }): 
   };
 }
 
-/**
- * Driver Supabase Storage (bucket privat). Diimplementasikan terhadap @supabase/supabase-js; belum diuji langsung.
- * Catatan: URL bertanda tangan Supabase tidak melewati API, jadi pencabutan consent hanya berlaku untuk URL yang
- * diterbitkan sesudahnya; gunakan TTL pendek (default 5 menit).
- */
-export function createSupabaseStorage(opts: { url: string; serviceKey: string; bucket: string }): StorageProvider {
-  let client: Promise<import("@supabase/supabase-js").SupabaseClient> | undefined;
-  const get = () =>
-    (client ??= import("@supabase/supabase-js").then((m) => m.createClient(opts.url, opts.serviceKey, { auth: { persistSession: false } })));
-  return {
-    driver: "supabase",
-    async put(key, data, contentType) {
-      const { error } = await (await get()).storage.from(opts.bucket).upload(key, data, { contentType, upsert: false });
-      if (error) throw new Error(`Unggah ke Supabase gagal: ${error.message}`);
-    },
-    async remove(key) {
-      await (await get()).storage.from(opts.bucket).remove([key]);
-    },
-    async read(key) {
-      const { data, error } = await (await get()).storage.from(opts.bucket).download(key);
-      if (error || !data) return null;
-      return new Uint8Array(await data.arrayBuffer());
-    },
-    async signedUrl({ key, ttlSeconds }) {
-      const { data, error } = await (await get()).storage.from(opts.bucket).createSignedUrl(key, ttlSeconds);
-      if (error || !data) throw new Error(`URL bertanda tangan gagal: ${error?.message ?? "tidak diketahui"}`);
-      return data.signedUrl;
-    },
-  };
-}
-
 /** Bagian binding R2 (Cloudflare) yang dipakai; ditulis sendiri agar paket ini tidak bergantung pada tipe Workers. */
 export interface R2BucketLike {
   put(key: string, value: Uint8Array, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
@@ -133,11 +102,7 @@ export function createR2Storage(opts: { bucket: R2BucketLike; secret: Uint8Array
   };
 }
 
+/** Pengembangan lokal: berkas di disk. Produksi (Worker) memakai R2 lewat createR2Storage. */
 export function storageFromEnv(secret: Uint8Array): StorageProvider {
-  if (process.env.STORAGE_DRIVER === "supabase") {
-    const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_BUCKET } = process.env;
-    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error("STORAGE_DRIVER=supabase membutuhkan SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY.");
-    return createSupabaseStorage({ url: SUPABASE_URL, serviceKey: SUPABASE_SERVICE_ROLE_KEY, bucket: SUPABASE_BUCKET ?? "skin-photos" });
-  }
   return createLocalStorage({ secret });
 }
