@@ -44,6 +44,7 @@ CREATE TABLE `quick_registrations` (
 );
 --> statement-breakpoint
 CREATE INDEX `quick_registrations_clinic_created` ON `quick_registrations` (`clinic_id`,`created_at`);--> statement-breakpoint
+CREATE INDEX `quick_registrations_branch` ON `quick_registrations` (`clinic_id`,`branch_id`,`created_at`);--> statement-breakpoint
 CREATE TABLE `quick_upload_links` (
 	`id` text PRIMARY KEY NOT NULL,
 	`clinic_id` text NOT NULL,
@@ -58,6 +59,7 @@ CREATE TABLE `quick_upload_links` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `quick_upload_links_token_hash_unique` ON `quick_upload_links` (`token_hash`);--> statement-breakpoint
+CREATE INDEX `quick_upload_links_registration` ON `quick_upload_links` (`registration_id`);--> statement-breakpoint
 CREATE TABLE `quick_registration_files` (
 	`id` text PRIMARY KEY NOT NULL,
 	`clinic_id` text NOT NULL,
