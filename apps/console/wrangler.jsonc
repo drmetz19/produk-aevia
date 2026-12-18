@@ -7,10 +7,12 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "aevia-console" }],
+  "routes": [{ "pattern": "console.aevia.biz.id", "custom_domain": true }],
   "vars": {
     "API_URL": "https://aevia-api.GANTI.workers.dev",
-    "API_PUBLIC_URL": "https://aevia-api.GANTI.workers.dev",
-    "PATIENT_WEB_URL": "https://aevia-web.GANTI.workers.dev"
+    "API_PUBLIC_URL": "https://api.aevia.biz.id",
+    "PATIENT_WEB_URL": "https://aevia.biz.id",
+    "WEB_PUBLIC_URL": "https://aevia.biz.id"
   },
   "observability": { "enabled": true }
 }

@@ -86,7 +86,7 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
       const blocked = !lim.ok ? lim : !limPhone.ok ? limPhone : null;
       if (blocked && !blocked.ok) {
         reply.header("retry-after", String(blocked.retryAfterSeconds));
-        throw new AuthError(429, "too_many_requests", "Terlalu banyak pendaftaran dari perangkat ini. Silakan coba lagi beberapa menit lagi.");
+        throw new AuthError(429, "too_many_requests", !lim.ok ? "Terlalu banyak pendaftaran dari jaringan ini. Silakan coba lagi beberapa menit lagi." : "Nomor ini sudah beberapa kali didaftarkan. Silakan coba lagi beberapa menit lagi.");
       }
       // Token pasien opsional: pendaftar yang login boleh menautkan kunjungan ke akunnya sendiri (lihat linkContact).
       const h = req.headers.authorization;

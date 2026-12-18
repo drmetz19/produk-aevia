@@ -504,7 +504,8 @@ const ANALYSIS_NOT_FOUND = () => new AuthError(404, "file_not_found", "Berkas in
 
 /**
  * Kontak CRM milik pasien ini di klinik ini. Satu-satunya jembatan pasien → pendaftaran Form Cepat adalah
- * contacts.patient_id (ditautkan lewat email yang sama); tanpa tautan itu pasien tidak melihat apa pun.
+ * contacts.patient_id. Tautan itu hanya terbentuk lewat bukti kuat (pasien login saat mendaftar, atau staf menautkan);
+ * email yang diketik di form publik tidak pernah menautkan. Tanpa tautan itu pasien tidak melihat apa pun.
  */
 async function patientContactId(tx: Tx, c: PatientCtx): Promise<string | null> {
   const [ct] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.clinicId, c.clinicId), eq(contacts.patientId, c.patientId)));
