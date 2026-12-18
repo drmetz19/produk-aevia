@@ -6,7 +6,7 @@ import { STAFF_COOKIE } from "@/lib/cookie";
 import { safeNext } from "../actions";
 import { PasswordLoginForm } from "./PasswordLoginForm";
 
-export const metadata: Metadata = { title: "Masuk — AEVIA Console" };
+export const metadata: Metadata = { title: "Masuk" };
 
 export default async function Masuk({ searchParams }: { searchParams: Promise<{ sesi?: string; ke?: string }> }) {
   const { sesi, ke } = await searchParams;

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthShell, authLink } from "@/components/AuthShell";
 import { StaffLoginForm } from "./StaffLoginForm";
 
-export const metadata: Metadata = { title: "Masuk dengan kode — AEVIA Console" };
+export const metadata: Metadata = { title: "Masuk dengan kode" };
 
 export default async function MasukKode({ searchParams }: { searchParams: Promise<{ sesi?: string }> }) {
   const { sesi } = await searchParams;

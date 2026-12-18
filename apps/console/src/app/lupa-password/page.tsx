@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { AuthShell } from "@/components/AuthShell";
 import { RequestLinkForm } from "./RequestLinkForm";
 
-export const metadata: Metadata = { title: "Atur password — AEVIA Console" };
+export const metadata: Metadata = { title: "Atur password" };
 
 export default function LupaPassword() {
   return (
