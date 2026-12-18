@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { PublicClinic } from "@aevia/core";
-import { AeviaMark } from "@aevia/ui/logo";
+import { PoweredByAevia } from "@aevia/ui/logo";
 import { PatientTopNav, type PatientTab } from "@/components/PatientNav";
 
 export function ClinicHeader({ clinic, nav = false, active }: { clinic: PublicClinic; nav?: boolean; active?: PatientTab }) {
@@ -26,10 +26,7 @@ export function ClinicHeader({ clinic, nav = false, active }: { clinic: PublicCl
         </Link>
         {nav && <PatientTopNav slug={clinic.slug} active={active} />}
         {clinic.brand_mode === "cobrand" && (
-          <p className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium leading-tight text-slate sm:gap-2 sm:text-[13px]">
-            <AeviaMark size={24} decorative />
-            <span className="max-w-[72px] sm:max-w-none">powered by Aevia Konsult</span>
-          </p>
+          <PoweredByAevia className="shrink-0 rounded-pill bg-ivory px-2.5 py-1 ring-1 ring-line" />
         )}
       </div>
     </header>

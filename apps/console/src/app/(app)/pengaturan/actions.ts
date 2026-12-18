@@ -246,3 +246,91 @@ export async function syncBeautycode(): Promise<SettingsState> {
   revalidatePath("/pengaturan/integrasi");
   return d.ok ? { ok: d.message } : { error: d.message };
 }
+
+/** Form Cepat: ubah status/catatan pendaftaran (profesional & admin klinik). */
+export async function updateQuickRegistration(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const note = str(fd, "staff_note");
+  const r = await call("PATCH", `/v1/staff/quick-registrations/${str(fd, "id")}`, { status: str(fd, "status"), staff_note: note || null });
+  return done(r, "Pendaftaran diperbarui.", "/pendaftaran");
+}
+
+/** Form Cepat versi admin: nama, nomor WhatsApp, keluhan, cabang. */
+export async function staffQuickIntake(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const complaint = str(fd, "complaint");
+  const r = await call("POST", "/v1/staff/quick-registrations", { branch: str(fd, "branch"), name: str(fd, "name"), phone: str(fd, "phone"), ...(complaint ? { complaint } : {}) });
+  if (!r.ok) return { error: r.error, problems: r.problems };
+  revalidatePath("/pendaftaran");
+  revalidatePath("/beranda");
+  return { ok: `Tercatat: ${String(r.data.name ?? "")} (${String(r.data.ticket ?? "")}). Tempel hasil analisa kulit di kartunya di bawah.` };
+}
+
+/** Tempel hasil analisa kulit (gambar/PDF) ke pendaftaran. */
+export async function attachQuickFile(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const f = await fileOf(fd, "file");
+  if (!f) return { error: "Pilih berkas hasil analisa dulu (JPG, PNG, WebP, atau PDF)." };
+  if (f.data.byteLength > 10 * 1024 * 1024) return { error: "Ukuran berkas melebihi 10 MB." };
+  const r = await call("POST", `/v1/staff/quick-registrations/${str(fd, "id")}/files`, undefined, f);
+  return done(r, "Hasil analisa terlampir.", "/pendaftaran");
+}
+
+export async function removeQuickFile(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const r = await call("DELETE", `/v1/staff/quick-registration-files/${str(fd, "file_id")}`);
+  return done(r, "Berkas dihapus.", "/pendaftaran");
+}
+
+/** Catatan dokter + rekomendasi hasil analisa pada pendaftaran. */
+export async function saveAnalysis(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const note = str(fd, "analysis_note");
+  const recommendations = fd.getAll("rec").map((x) => String(x).trim()).filter(Boolean);
+  const r = await call("PATCH", `/v1/staff/quick-registrations/${str(fd, "id")}`, { analysis_note: note || null, recommendations });
+  if (r.ok) revalidatePath("/konsul");
+  return done(r, "Catatan & rekomendasi tersimpan.", "/pendaftaran");
+}
+
+/** Ruang konsul: tambah satu tautan laporan (bisa banyak per pasien). */
+export async function addQuickLink(input: { id: string; label: string; url: string }): Promise<{ error?: string; problems?: string[] }> {
+  const r = await call("POST", `/v1/staff/quick-registrations/${encodeURIComponent(input.id)}/links`, { url: input.url.trim(), ...(input.label.trim() ? { label: input.label.trim() } : {}) });
+  if (!r.ok) return { error: r.error, problems: r.problems };
+  revalidatePath("/konsul");
+  revalidatePath("/pendaftaran");
+  return {};
+}
+
+/** Ruang konsul: simpan ulang daftar tautan (dipakai untuk menghapus). */
+export async function saveQuickLinks(input: { id: string; links: { label: string; url: string }[] }): Promise<{ error?: string }> {
+  const r = await call("PATCH", `/v1/staff/quick-registrations/${encodeURIComponent(input.id)}`, { links: input.links });
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/konsul");
+  revalidatePath("/pendaftaran");
+  return {};
+}
+
+/** Ruang konsul: tandai konsultasi pasien selesai (atau buka lagi). */
+export async function setConsultDone(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const reopen = str(fd, "reopen") === "1";
+  const r = await call("PATCH", `/v1/staff/quick-registrations/${str(fd, "id")}`, { status: reopen ? "contacted" : "done" });
+  if (r.ok) revalidatePath("/pendaftaran");
+  return done(r, reopen ? "Konsultasi dibuka lagi." : "Konsultasi ditandai selesai.", "/konsul");
+}
+
+/** Template rekomendasi klinik (satu per baris). */
+export async function saveRecommendationTemplates(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const items = str(fd, "items").split("\n").map((x) => x.trim()).filter(Boolean);
+  const r = await call("PUT", "/v1/staff/recommendation-templates", { items });
+  return done(r, "Template rekomendasi tersimpan.", "/pengaturan/rekomendasi");
+}
+
+/** Form Cepat admin (dipanggil langsung dari komponen klien agar foto bisa diunggah sesudahnya). */
+export async function createQuickIntake(input: { branch: string; name: string; phone: string; complaint: string }): Promise<{ id?: string; ticket?: string; name?: string; error?: string; problems?: string[] }> {
+  const r = await call("POST", "/v1/staff/quick-registrations", { branch: input.branch, name: input.name.trim(), phone: input.phone.trim(), ...(input.complaint.trim() ? { complaint: input.complaint.trim() } : {}) });
+  if (!r.ok) return { error: r.error, problems: r.problems };
+  revalidatePath("/beranda");
+  return { id: String(r.data.id), ticket: String(r.data.ticket ?? ""), name: String(r.data.name ?? "") };
+}
+
+/** Tautan/QR unggah dari HP untuk satu pendaftaran (berlaku 2 jam). */
+export async function createUploadLink(id: string): Promise<{ token?: string; expires_at?: string; error?: string }> {
+  const r = await call("POST", `/v1/staff/quick-registrations/${encodeURIComponent(id)}/upload-link`);
+  if (!r.ok) return { error: r.error };
+  return { token: String(r.data.token), expires_at: String(r.data.expires_at) };
+}

@@ -10,7 +10,7 @@ export function PageIntro({ eyebrow, title, children }: { eyebrow?: string; titl
           {eyebrow}
         </p>
       )}
-      <h1 className="mt-2 text-balance text-[28px] font-bold leading-9 text-navy sm:text-4xl sm:leading-[44px]">{title}</h1>
+      <h1 className="mt-2 text-balance text-[28px] leading-9 text-navy sm:text-4xl sm:leading-[44px]">{title}</h1>
       {children && <div className="mt-3 max-w-2xl space-y-2 text-base text-body sm:text-[17px] sm:leading-7">{children}</div>}
     </div>
   );

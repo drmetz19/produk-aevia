@@ -2,6 +2,7 @@ import type { MailMessage } from "../auth/otp-sender";
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import type { LLMProvider, LLMRequest } from "@aevia/core";
@@ -202,7 +203,7 @@ describe("tidak ada jalur LLM → data klinis", () => {
   });
 
   it("modul LLM tidak mengimpor/menyentuh tabel rencana, resep, SOAP, atau penulis audit klinis (cek statis)", () => {
-    const dir = new URL(".", import.meta.url).pathname;
+    const dir = fileURLToPath(new URL(".", import.meta.url));
     for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts") && !x.endsWith(".test.ts"))) {
       const src = readFileSync(join(dir, f), "utf8");
       expect(src, f).not.toMatch(/\b(carePlans|prescriptions|soapNotes|writeAudit|skinAnalyses|consultations)\b/);

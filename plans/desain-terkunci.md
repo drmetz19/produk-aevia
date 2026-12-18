@@ -1,32 +1,20 @@
-# Desain terkunci — Aevia Konsult (Clinical Sanctuary)
-Sumber: `design/stitch/` (ekspor Stitch: DESIGN.md varian 1, `aevia-konsult-logo.svg`, layar *.html + *.png). Mengganti desain navy/copper/serif (2026-10-25, permintaan pemilik produk). `design/ref/` lama hanya acuan ALUR.
+# Desain terkunci — AEVIA Consult (Brand Identity Guideline navy/copper)
+Sumber: AEVIA Brand Identity Guideline + "Guidance for Better Aging" (dikirim Dokter 2026-12-06), acuan dashboard klinis bergaya gelap-hangat. Mengganti desain "Clinical Sanctuary" cyan (dinilai terlalu datar). `design/stitch/` kini hanya acuan ALUR/tata letak, bukan warna atau logo.
 ## Token (default cobrand; whitelabel tetap menimpa --brand-* dari data klinik)
-- Nama util Tailwind lama DIPERTAHANKAN, nilainya dipetakan ulang: `navy` → #0F172A (teks/judul) · `copper` → #0E7490 deep cyan (primer: tombol, link, aktif, fokus) · `copper-ink` → #0E7490 · `deep` → #0F172A (panel gelap) · `ivory` → #F8FAFC (kanvas) · `sand` → #F1F5F9 (latar lembut/chip) · `slate` → #64748B (caption) · `body` → #475569 (teks sekunder) · border #E2E8F0, border kuat #CBD5E1 · aksen grafis #06B6D4 (cyan, hanya ikon/garis/grafik) · sukses #047857 on #D1FAE5 · perhatian #B45309 on #FEF3C7 · kritis #BE123C on #FFE4E6 · internal #4338CA on #EEF2FF border #C7D2FE.
-- Tombol primer pakai `--brand-primary-action` = #0E7490 (hover #0C4A6E); `bg-navy` tetap boleh untuk tombol gelap sekunder.
-- Font: Plus Jakarta Sans (semua heading & UI; 400/500/600/700) · mono `ui-monospace, SFMono-Regular, Menlo` untuk kode/ID/angka klinis (tabular-nums). `font-serif` TIDAK dipakai lagi (variabel diarahkan ke Plus Jakarta Sans 700).
-- Skala: display 36/44 700 (mobile 28/36) · H2 28/36 600 (mobile 22/30) · H3 18/26 600 · body 16/24 · body-sm 14/20 · label 12/16 600 · eyebrow 11 uppercase tracking .08em cyan.
-- Radius: 8 (tombol, input, chip) · 16 (kartu) · 9999 hanya badge/pill status. Kartu: putih + 1px #E2E8F0, TANPA shadow; hover/aktif: border #CBD5E1 + shadow 0 4px 6px -1px rgba(15,23,42,.05).
-- Spacing 8pt; padding kartu 16 (mobile) / 24 (desktop); gutter mobile 16; tinggi tombol/input 44 mobile.
+- Rasio warna 60/30/10: navy #0B1F3A (60: sidebar, hero, judul, tombol primer) · ivory #F7F4EF + sand #E9DDD2 (30: kanvas & latar lembut) · copper #C9825A (10: garis, ikon, angka sorotan, tombol aksen). Deep #071426 untuk gradasi gelap. Slate #697386 caption, body #4A5568.
+- Nama util Tailwind tetap: `navy` #0B1F3A · `copper` #C9825A (BUKAN untuk teks kecil) · `copper-ink` #9A5A35 (teks/link copper, AA di ivory/putih) · `copper-light` #E8B48F (copper di latar gelap) · `deep` #071426 · `ivory` #F7F4EF · `sand` #E9DDD2 · border #E6DED4 / kuat #D4C6B6. Warna status tidak berubah.
+- Tombol primer `--brand-primary-action` = navy #0B1F3A. Tombol aksen (mis. "Kirim ke pendaftaran") = copper, teks deep.
+- Font: **DM Serif Display** 400 untuk judul editorial (h1, judul seksi, angka statistik) · **Manrope** 400–700 untuk UI dan isi · mono untuk tiket/ID/tautan. h1 tidak boleh `font-bold` (serif hanya 400).
+- Radius 10 (tombol/input) · 20 (kartu) · 24 (hero) · pill untuk badge & filter. Kartu: putih + border #E6DED4 + `shadow-soft`; hover `shadow-hover`.
 ## Komponen
-- Tombol: primer cyan #0E7490 teks putih radius 8 · sekunder putih border #E2E8F0 teks #0F172A · bahaya #BE123C. Bukan pill.
-- Badge/pill status: 11px 600, padding 2×8, warna semantik di atas + border tipis.
-- Logo: `design/stitch/aevia-konsult-logo.svg` (mark lingkaran + teks). Cobrand: header = logo/nama klinik + "powered by" + mark Aevia Konsult kecil; console: logo lengkap di sidebar. Whitelabel: tanpa Aevia.
-- Header pasien: putih, border bawah #E2E8F0, nama klinik 600 + subjudul slate; stepper bernomor (lingkaran 24px; selesai = cyan + centang; aktif = ring cyan) untuk alur intake.
-- Intake/form 2 kolom (≥1024): kiri isian dalam kartu bernomor-ikon, kanan kartu ringkasan (tim/klinik, cakupan program bercentang, catatan keamanan data); mobile: satu kolom, kartu ringkasan di bawah.
-- Kartu program: harga besar 700 atau label "Segera hadir"; daftar fasilitas bercentang sage; kartu unggulan border cyan 2px + badge.
-- Console: sidebar putih border kanan (desktop) atau slate #0F172A (pilih satu: PUTIH), item aktif latar #ECFEFF teks cyan; konten kanvas #F8FAFC. Workspace pasien 2 kolom (4/8): kiri ringkasan pasien, kanan blok SOAP berhuruf S/O/A/P (kotak 24px cyan) + label sumber kanan; catatan internal = kartu indigo #EEF2FF + gembok "Hanya tim klinis"; konten terlihat pasien = kartu putih border cyan + ikon mata.
-- Banner darurat: #FFE4E6 border 1.5px #BE123C.
-- Ikon: lucide-react 1.75px.
-## Layar acuan
-| Layar | Acuan | Fase |
-|---|---|---|
-| Fondasi token, header, logo, console shell | master-branding.png, intake-sync.png (header/stepper) | 1 |
-| Kartu program + pengaturan program | program.png (bagian "Investasi"), landing.png (kartu harga) | 2 |
-| Pengaturan voucher (console) | workspace-dokter.png (gaya kartu/tabel console) | 3 |
-| Intake konsultasi + voucher | intake-program.png, form-konsultasi.png | 4 |
-| Landing & halaman pasien lain | landing.png | 5 |
-| Workspace dokter | workspace-dokter.png | 6 |
+- Logo ("The Continuous Path"): monogram pita **ΛV** — Λ navy bergradasi lalu sapuan copper bergradasi yang naik ke kanan — + wordmark garis tipis **"ΛEVIΛ"** (A tanpa palang, spasi lebar) + sub-baris "CONSULT" (`@aevia/ui/logo`: `AeviaMark`, `AeviaWordmark`, `AeviaLogo`, `PoweredByAevia`). Latar gelap: `tone="light"` (Λ ivory). Jangan diputar, diregangkan, atau diberi efek neon.
+- Co-branding: baris kecil "program by" + monogram + ΛEVIΛ (`PoweredByAevia`; label bisa "powered by") di header web pasien cobrand, hero console, dan footer halaman Pendaftaran. Whitelabel: tanpa AEVIA.
+- Console: sidebar gradasi navy→deep, logo terang, item aktif = latar putih 10% + garis copper kiri; kartu profil di bawah. Konten kanvas ivory.
+- Hero halaman console: kartu radius 24, gradasi radial navy, cahaya copper samar, eyebrow copper muda huruf besar spasi lebar, judul serif besar, 3 kartu statistik kaca (angka serif).
+- Halaman Pendaftaran cabang: hero + statistik → dua kartu (kiri "Daftarkan pasien" 4 isian: cabang, nama, WhatsApp, keluhan; kanan "Tautan langsung Form Cepat" per cabang dengan Salin/Buka/Bagikan) → filter pill → kartu pendaftar (avatar inisial, badge status, kotak putus-putus "Hasil analisa kulit" berisi thumbnail/PDF + unggah "Kirim ke pendaftaran", baris WhatsApp/status/catatan).
+- Halaman masuk: panel kiri gradasi navy + monogram besar samar + "Guidance for Better Aging." serif + "HEALTHY AGING. TOGETHER."; kanan kartu putih ber-shadow.
+- Ikon: lucide-react 1.75px; ikon di lingkaran sand (copper-ink) atau navy (copper muda).
 ## Aturan
-- Mobile-first (390) + desktop (1280); kontras WCAG AA; fokus 2px ring #0E7490 offset 2; alt text.
-- Jangan menambah warna/font di luar token. Jangan menampilkan fitur/data dari mockup yang tidak ada di produk (video call, MoreMe/spektral, metrik biometrik, SIP/STR, nama dokter contoh) — bagian tanpa data dihilangkan, bukan diisi contoh.
-- Copy tetap Verbal Identity (tanpa "wajib, gagal, permanen, garansi, instan, miracle"); hasil assessment selalu "bukan diagnosis"; whitelabel tanpa kata "Aevia" kecuali syarat & ketentuan.
+- Mobile-first (390) + desktop (1280/1440); grid pakai `grid-cols-[minmax(0,1fr)]` agar tautan panjang tidak melebarkan halaman; kontras WCAG AA (teks copper selalu `copper-ink`); fokus 2px ring copper.
+- Jangan menambah warna/font di luar token. Jangan menampilkan data contoh yang tidak ada di produk.
+- Copy tetap Verbal Identity (tanpa "wajib, gagal, permanen, garansi, instan, miracle"); hasil analisa selalu "bukan diagnosis"; whitelabel tanpa kata "AEVIA" kecuali syarat & ketentuan.

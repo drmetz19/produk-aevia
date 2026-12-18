@@ -113,7 +113,7 @@ export default async function Konsultasi({ params, searchParams }: Props) {
     <main className="mx-auto max-w-7xl px-4 py-8 md:px-8">
       <Link href={`/pasien/${k.patient.id}`} className="text-base font-semibold text-navy underline underline-offset-4">← {k.patient.email}</Link>
       <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.08em] text-copper-ink">Konsultasi</p>
-      <h1 className="mt-1 font-bold text-4xl text-navy">{k.program_name}</h1>
+      <h1 className="mt-1 text-4xl text-navy">{k.program_name}</h1>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
         <aside aria-label="Ringkasan pasien" className="order-last space-y-4 lg:order-none lg:col-span-4">

@@ -69,6 +69,12 @@ const firstIssue = (d: Record<string, unknown>) => {
   return Array.isArray(issues) && issues[0]?.message ? issues[0].message : undefined;
 };
 
+/** Tujuan setelah masuk (tautan langsung, mis. /pendaftaran?cabang=bhayangkara). Hanya jalur internal. */
+export async function safeNext(v: unknown): Promise<string> {
+  const s = String(v ?? "");
+  return s.startsWith("/") && !s.startsWith("//") && !s.includes("\\") ? s : "/beranda";
+}
+
 export async function passwordLogin(_p: PasswordState, fd: FormData): Promise<PasswordState> {
   const email = String(fd.get("email") ?? "").trim().toLowerCase();
   const password = String(fd.get("password") ?? "");
@@ -76,7 +82,7 @@ export async function passwordLogin(_p: PasswordState, fd: FormData): Promise<Pa
   const r = await post("/v1/staff/auth/login", { email, password });
   if (!r.ok) return { email, error: String(r.data.message ?? GENERIC) };
   await setSession(r.data);
-  redirect("/beranda");
+  redirect(await safeNext(fd.get("ke")));
 }
 
 export async function requestPasswordLinkAction(_p: PasswordState, fd: FormData): Promise<PasswordState> {

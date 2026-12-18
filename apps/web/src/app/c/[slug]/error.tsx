@@ -32,7 +32,7 @@ export default function PatientError({ error, retry }: { error: Error & { digest
   return (
     <div className="page-atmos flex min-h-screen items-center">
       <main className="mx-auto max-w-xl px-4 py-24 text-center">
-        <h1 className="font-bold text-[30px] leading-[1.15] text-navy sm:text-4xl">
+        <h1 className=" text-[30px] leading-[1.15] text-navy sm:text-4xl">
           {stale ? "Halaman sudah diperbarui" : "Ada yang belum berjalan semestinya"}
         </h1>
         <p className="mt-4 text-body">

@@ -5,6 +5,7 @@
   "type": "module",
   "main": "src/app.ts",
   "scripts": {
+    "simulasi:cabang": "tsx src/simulation/simulasi-cabang-cli.ts",
     "dev": "tsx watch src/server.ts",
     "dispatch": "tsx src/dispatch-cli.ts",
     "mock:kliniksistem": "tsx src/testing/mock-kliniksistem-cli.ts",

@@ -38,6 +38,10 @@ export const TENANT_TABLES = new Set([
   "contact_stage_history",
   "vouchers",
   "voucher_redemptions",
+  "clinic_branches",
+  "quick_registrations",
+  "quick_registration_files",
+  "clinic_recommendation_templates",
 ]);
 
 export class TenantGuardError extends Error {

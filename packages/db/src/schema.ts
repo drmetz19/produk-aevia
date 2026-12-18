@@ -498,3 +498,85 @@ export const voucherRedemptions = sqliteTable(
   },
   (t) => [unique().on(t.voucherId, t.patientId)],
 );
+
+/** Cabang/lokasi layanan di bawah satu klinik (mis. DrMetz Bhayangkara, Cibadak, DrMetz & Go online). */
+export const clinicBranches = sqliteTable(
+  "clinic_branches",
+  {
+    id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+    clinicId: text("clinic_id").notNull().references(() => clinics.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    kind: text("kind", { enum: ["offline", "online"] }).notNull().default("offline"),
+    address: text("address"),
+    whatsapp: text("whatsapp"),
+    mapsUrl: text("maps_url"),
+    hours: text("hours"),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    sort: integer("sort").notNull().default(0),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  },
+  (t) => [unique().on(t.clinicId, t.slug)],
+);
+
+/** Form Cepat: pendaftaran singkat per cabang (publik tanpa login, atau diisi admin). Ditautkan ke kontak CRM lewat nomor WhatsApp. */
+export const quickRegistrations = sqliteTable("quick_registrations", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  clinicId: text("clinic_id").notNull().references(() => clinics.id, { onDelete: "cascade" }),
+  branchId: text("branch_id").notNull().references(() => clinicBranches.id),
+  contactId: text("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+  phone: text("phone").notNull(),
+  email: text("email"),
+  service: text("service").notNull(),
+  complaint: text("complaint"),
+  /** Tanggal pilihan pasien, teks YYYY-MM-DD. */
+  preferredDate: text("preferred_date"),
+  preferredTime: text("preferred_time", { enum: ["pagi", "siang", "sore", "malam"] }),
+  status: text("status", { enum: ["new", "contacted", "booked", "done", "cancelled"] }).notNull().default("new"),
+  staffNote: text("staff_note"),
+  analysisNote: text("analysis_note"),
+  /** Tautan laporan (mis. dari QR alat skin analyzer): [{ label, url }]. */
+  links: text("links", { mode: "json" }).$type<{ label: string; url: string }[]>().notNull().$defaultFn(() => []),
+  recommendations: text("recommendations", { mode: "json" }).$type<string[]>().notNull().$defaultFn(() => []),
+  source: text("source", { enum: ["form", "qr", "staff", "simulation"] }).notNull().default("form"),
+  utm: text("utm", { mode: "json" }).$type<Record<string, string>>().notNull().$defaultFn(() => ({})),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});
+
+/**
+ * Tautan/QR unggah dari HP tanpa login (hanya hash token). Bukan tabel berpenjaga klinik: dicari lewat hash token
+ * sebelum klinik diketahui, seperti password_tokens.
+ */
+export const quickUploadLinks = sqliteTable("quick_upload_links", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  clinicId: text("clinic_id").notNull().references(() => clinics.id, { onDelete: "cascade" }),
+  registrationId: text("registration_id").notNull().references(() => quickRegistrations.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  createdBy: text("created_by").notNull().references(() => staff.id),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});
+
+/** Berkas hasil analisa kulit (gambar/PDF) yang ditempel ke pendaftaran Form Cepat. Isi berkas di R2 (key per klinik). */
+export const quickRegistrationFiles = sqliteTable("quick_registration_files", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  clinicId: text("clinic_id").notNull().references(() => clinics.id, { onDelete: "cascade" }),
+  registrationId: text("registration_id").notNull().references(() => quickRegistrations.id, { onDelete: "cascade" }),
+  storageKey: text("storage_key").notNull(),
+  contentType: text("content_type").notNull(),
+  bytes: integer("bytes").notNull(),
+  caption: text("caption"),
+  annotations: text("annotations", { mode: "json" }).$type<unknown[]>().notNull().$defaultFn(() => []),
+  createdBy: text("created_by").references(() => staff.id),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});
+
+/** Template rekomendasi hasil analisa per klinik (satu baris per klinik). */
+export const clinicRecommendationTemplates = sqliteTable("clinic_recommendation_templates", {
+  clinicId: text("clinic_id").primaryKey().references(() => clinics.id, { onDelete: "cascade" }),
+  items: text("items", { mode: "json" }).$type<string[]>().notNull().$defaultFn(() => []),
+  updatedBy: text("updated_by").references(() => staff.id),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});

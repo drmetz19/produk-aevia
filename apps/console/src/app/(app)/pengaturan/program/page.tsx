@@ -11,7 +11,7 @@ function Choice({ id, name, legend, value, options }: { id: string; name: string
       <legend className={labelCls}>{legend}</legend>
       <div className="mt-2 flex flex-wrap gap-2">
         {options.map(([v, label]) => (
-          <label key={v} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-line bg-white px-4 text-base text-navy has-[:checked]:border-copper has-[:checked]:bg-[#ECFEFF] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--brand-accent)]">
+          <label key={v} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-line bg-white px-4 text-base text-navy has-[:checked]:border-copper has-[:checked]:bg-sand/60 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--brand-accent)]">
             <input type="radio" name={name} value={v} defaultChecked={value === v} id={`${id}-${v}`} className="h-4 w-4 accent-[var(--brand-primary-action)]" />
             {label}
           </label>

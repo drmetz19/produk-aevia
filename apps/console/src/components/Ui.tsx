@@ -68,7 +68,7 @@ export function PageHead({ eyebrow, title, lead }: { eyebrow: string; title: str
   return (
     <>
       <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-copper-ink">{eyebrow}</p>
-      <h1 className="mt-1 text-[28px] font-bold leading-9 text-navy md:text-4xl md:leading-[44px]">{title}</h1>
+      <h1 className="mt-1 text-[30px] leading-9 text-navy md:text-[40px] md:leading-[48px]">{title}</h1>
       <p className="mt-2 max-w-2xl text-base text-body">{lead}</p>
     </>
   );

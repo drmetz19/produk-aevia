@@ -13,7 +13,7 @@ export function InternalBadge({ children = "Hanya tim klinis" }: { children?: st
 /** Penanda visual: konten yang terlihat pasien (rencana bertanda tangan, resep terbit). */
 export function PatientVisibleBadge({ children = "Terlihat pasien" }: { children?: string }) {
   return (
-    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-pill border border-copper/40 bg-[#ECFEFF] px-2 py-0.5 text-[11px] font-semibold text-copper-ink">
+    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-pill border border-copper/40 bg-sand px-2 py-0.5 text-[11px] font-semibold text-copper-ink">
       <Eye aria-hidden="true" size={12} strokeWidth={1.75} />
       {children}
     </span>
