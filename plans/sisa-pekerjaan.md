@@ -109,7 +109,9 @@ Pembayaran/checkout · video call bawaan · analisis foto otomatis AI · modul B
 - [x] Produksi: migrasi 0023 di Neon + deploy API (tautan laporan, batas 30 foto), 2026-12-06
 - [ ] Penarik foto MoreMe AI+ (`share.metis.imoreme.com`): belum dicocokkan dengan halaman laporan asli (akses dari sesi kerja ditolak karena berisi data pasien). Uji dari console dengan QR asli
 - [x] Pindahkan fitur cabang (Form Cepat, Ruang konsul, tautan/QR, foto, unggah HP, template rekomendasi) ke basis D1 `main`, 2026-12-14. Uji lokal di D1: 189 tes API lulus, typecheck semua paket lulus, alur browser (tautan dari QR, tautan manual, unggah foto, formulir publik, unggah HP) lulus
-- [ ] Gabungkan PR #6 ke `main` (keputusan Dokter). Saat digabung, deploy otomatis menjalankan migrasi D1 0002 dan menayangkan API + web + console
+- [x] (2026-12-18) Gabungkan PR #6 ke `main` (keputusan Dokter). Saat digabung, deploy otomatis menjalankan migrasi D1 0002 dan menayangkan API + web + console
 - [ ] Setelah tayang: uji login + Ruang konsul di produksi D1, isi ulang data uji (data Neon lama tidak ikut), pastikan `api.aevia.biz.id` sudah mengarah ke Worker D1
 - [ ] Satukan "Pasien baru" (form sederhana) dengan Form Cepat cabang bila Dokter mau satu pintu saja
 - [ ] Hapus `vercel.json` dan arsipkan project Vercel + project Neon `aevia` setelah produksi D1 stabil
+- [x] Produksi D1 tayang 2026-12-18: secret GitHub diisi, migrasi 0002 terpasang, API + web + console ter-deploy; 3 cabang ditambahkan ke klinik `drmetz-bhayangkara`
+- [ ] Domain `aevia.biz.id` + `console.aevia.biz.id` ke Worker baru (kode siap; tayang saat PR digabung), lalu Dokter uji login, Form Cepat, Ruang konsul di produksi
