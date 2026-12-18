@@ -70,6 +70,8 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
   // IP tak terbukti mewakili pengunjung (CLIENT_IP_SECRET kosong/tidak cocok): longgar agar pengunjung sah tidak saling mengunci.
   const looseLimiter = new TokenBucketLimiter({ capacity: 60, perSecond: 1 });
   // Pagar per nomor WhatsApp (tidak bergantung IP): 5 kiriman, isi ulang 1 per 5 menit.
+  // Pencarian akun pasien per staf (mencegah penelusuran email massal): 30, isi ulang 1 per 2 detik.
+  const searchLimiter = new TokenBucketLimiter({ capacity: 30, perSecond: 0.5 });
   const phoneLimiter = new TokenBucketLimiter({ capacity: 5, perSecond: 1 / 300 });
   const sc = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({ db: ctx.db, clinicId: req.principal!.clinic_id!, staffId: req.principal!.sub, now: ctx.now() });
 
@@ -126,7 +128,14 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
   app.get(
     "/v1/staff/patient-accounts",
     { schema: { tags: ["cabang"], summary: "Cari akun pasien klinik ini lewat email (untuk menautkan kunjungan).", querystring: patientAccountSearchQuerySchema, response: { 200: patientAccountListSchema } }, preHandler: guard },
-    async (req) => svc.searchPatientAccounts(sc(req), req.query.q),
+    async (req, reply) => {
+      const lim = searchLimiter.take(req.principal!.sub, ctx.now().getTime());
+      if (!lim.ok) {
+        reply.header("retry-after", String(lim.retryAfterSeconds));
+        throw new AuthError(429, "too_many_requests", "Terlalu banyak pencarian akun. Coba lagi sebentar lagi.");
+      }
+      return svc.searchPatientAccounts(sc(req), req.query.q);
+    },
   );
   app.put(
     "/v1/staff/quick-registrations/:id/account",

@@ -530,8 +530,21 @@ async function loadStaffView(tx: Tx, clinicId: string, id: string) {
 }
 
 /** Ubah tautan = ubah siapa penerima: tutup lagi hasil yang sudah dibagikan (bagikan tetap langkah terpisah). */
-async function closeSharing(tx: Tx, c: StaffCtx, id: string) {
-  await tx.update(quickRegistrationFiles).set({ sharedAt: null }).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, id)));
+/**
+ * Ganti kontak kunjungan, tutup hasil, dan tulis audit dalam SATU batch D1 (semua berhasil atau semua gagal).
+ * UPDATE membandingkan contact_id dengan yang dibaca tadi; bila berubah di antaranya (permintaan serentak) → 409 dan audit dibatalkan.
+ */
+async function swapContact(tx: Tx, c: StaffCtx, reg: Reg, newContactId: string | null, action: string, before: unknown, after: unknown) {
+  const same = reg.contactId ? eq(quickRegistrations.contactId, reg.contactId) : isNull(quickRegistrations.contactId);
+  // Audit bersyarat (INSERT…SELECT): hanya tertulis bila kunjungan MASIH berkontak seperti yang dibaca; audit_logs append-only
+  // jadi tidak bisa dibatalkan setelahnya. Syarat yang sama dipakai UPDATE di batch yang sama.
+  const stillSame = reg.contactId ? sql`contact_id = ${reg.contactId}` : sql`contact_id IS NULL`;
+  const [, upd] = await tx.batch([
+    tx.insert(auditLogs).select(sql`SELECT ${randomUUID()}, ${c.clinicId}, 'staff', ${c.staffId}, 'quick_registration', ${reg.id}, ${action}, ${JSON.stringify(before)}, ${JSON.stringify(after)}, ${c.now.getTime()} WHERE EXISTS (SELECT 1 FROM quick_registrations WHERE clinic_id = ${c.clinicId} AND id = ${reg.id} AND ${stillSame})`),
+    tx.update(quickRegistrations).set({ contactId: newContactId, sharedAt: null, sharedBy: null, updatedAt: c.now }).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, reg.id), same)).returning({ id: quickRegistrations.id }),
+    tx.update(quickRegistrationFiles).set({ sharedAt: null }).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, reg.id))),
+  ]);
+  if (!upd.length) throw new AuthError(409, "link_conflict", "Tautan kunjungan ini baru saja diubah oleh staf lain. Muat ulang lalu coba lagi.");
 }
 
 export async function linkQuickAccount(c: StaffCtx, id: string, patientId: string) {
@@ -547,9 +560,7 @@ export async function linkQuickAccount(c: StaffCtx, id: string, patientId: strin
     }
     const contactId = await contactForPatient(tx, c.clinicId, patientId, c.now, "staff_link", true);
     if (!contactId) throw ACCOUNT_NOT_FOUND();
-    await tx.update(quickRegistrations).set({ contactId, sharedAt: null, sharedBy: null, updatedAt: c.now }).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id)));
-    await closeSharing(tx, c, id);
-    await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.link_account", before: { contact_id: reg.contactId, shared: reg.sharedAt !== null }, after: { contact_id: contactId, patient_id: patientId, shared: false }, at: c.now });
+    await swapContact(tx, c, reg, contactId, "quick_registration.link_account", { contact_id: reg.contactId, shared: reg.sharedAt !== null }, { contact_id: contactId, patient_id: patientId, shared: false });
     return loadStaffView(tx, c.clinicId, id);
   });
 }
@@ -563,9 +574,7 @@ export async function unlinkQuickAccount(c: StaffCtx, id: string) {
     const [b] = await tx.select().from(clinicBranches).where(and(eq(clinicBranches.clinicId, c.clinicId), eq(clinicBranches.id, reg.branchId)));
     // Kunjungan kembali ke kontak CRM biasa (cocok lewat nomor, aman); null bila nomornya milik kontak yang tertaut akun.
     const contactId = await linkContact(tx, c.clinicId, b!, { name: reg.name, phone: reg.phone, source: "staff" }, c.now);
-    await tx.update(quickRegistrations).set({ contactId, sharedAt: null, sharedBy: null, updatedAt: c.now }).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id)));
-    await closeSharing(tx, c, id);
-    await audit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.staffId, entity: "quick_registration", entityId: id, action: "quick_registration.unlink_account", before: { contact_id: reg.contactId, patient_id: cur.patientId, shared: reg.sharedAt !== null }, after: { contact_id: contactId, shared: false }, at: c.now });
+    await swapContact(tx, c, reg, contactId, "quick_registration.unlink_account", { contact_id: reg.contactId, patient_id: cur.patientId, shared: reg.sharedAt !== null }, { contact_id: contactId, shared: false });
     return loadStaffView(tx, c.clinicId, id);
   });
 }

@@ -138,4 +138,40 @@ describe("staf menautkan kunjungan ke akun pasien", () => {
     expect(c[0]!.patient_id).toBe(pb.id);
     expect((await db.rows<{ n: number }>(sql`SELECT count(*) AS n FROM contacts WHERE patient_id = ${pb.id}`))[0]!.n).toBe(1);
   });
+
+  it("dua kunjungan pada nomor/kontak bersama: menautkan satu tidak memindahkan yang lain", async () => {
+    const phone = "0812 9200 0001";
+    const mk = async () => (await app.inject({ method: "POST", url: "/v1/staff/quick-registrations", headers: auth(dr), payload: { branch: "bhayangkara", name: "Kembar", phone, complaint: "x" } })).json().id as string;
+    const a = await mk();
+    const b = await mk();
+    const cid = async (id: string) => (await db.rows<{ contact_id: string }>(sql`SELECT contact_id FROM quick_registrations WHERE id = ${id}`))[0]!.contact_id;
+    expect(await cid(a)).toBe(await cid(b));
+    expect((await link(dr, a, pa.id)).statusCode).toBe(200);
+    expect(await cid(a)).not.toBe(await cid(b));
+    const list = (await app.inject({ method: "GET", url: "/v1/staff/quick-registrations", headers: auth(dr) })).json().items as { id: string; patient_account: unknown }[];
+    expect(list.find((x) => x.id === b)!.patient_account).toBeNull();
+    expect(list.find((x) => x.id === a)!.patient_account).not.toBeNull();
+  });
+
+  it("shared_at berkas ikut tertutup saat tautan berubah, dan DELETE menutup hasil yang sudah dibagikan", async () => {
+    const id = await walkIn(dr);
+    const f = (await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${id}/files`, headers: { ...auth(dr), "content-type": "image/png" }, payload: PNG })).json().id as string;
+    await link(dr, id, pb.id);
+    await app.inject({ method: "PATCH", url: `/v1/staff/quick-registrations/${id}`, headers: auth(dr), payload: { analysis_note: "Akan dibuka" } });
+    await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${id}/share`, headers: auth(dr) });
+    expect((await app.inject({ method: "GET", url: `/v1/me/analysis-files/${f}`, headers: auth(pb.token) })).statusCode).toBe(200);
+    const un = await app.inject({ method: "DELETE", url: `/v1/staff/quick-registrations/${id}/account`, headers: auth(dr) });
+    expect(un.json().shared_at).toBeNull();
+    expect(un.json().files[0].shared_at).toBeNull();
+    expect((await app.inject({ method: "GET", url: `/v1/me/analysis-files/${f}`, headers: auth(pb.token) })).statusCode).toBe(404);
+    expect((await results(pb.token)).json().results.map((x: { id: string }) => x.id)).not.toContain(id);
+  });
+
+  it("PUT serentak ke dua akun berbeda: tepat satu berhasil, sisanya 409, audit hanya satu", async () => {
+    const id = await walkIn(dr);
+    const rs = await Promise.all([link(dr, id, pa.id), link(dr, id, pb.id)]);
+    const codes = rs.map((r) => r.statusCode).sort();
+    expect(codes).toEqual([200, 409]);
+    expect(await db.rows(sql`SELECT 1 FROM audit_logs WHERE entity_id = ${id} AND action = 'quick_registration.link_account'`)).toHaveLength(1);
+  });
 });
