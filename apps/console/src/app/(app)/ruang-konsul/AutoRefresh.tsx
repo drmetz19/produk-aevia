@@ -22,7 +22,7 @@ export function AutoRefresh({ seconds = 15 }: { seconds?: number }) {
   }, [router, seconds]);
   return (
     <p className="text-[13px] text-slate" aria-live="polite">
-      Diperbarui otomatis · {at.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}
+      Diperbarui otomatis · {at.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB
     </p>
   );
 }

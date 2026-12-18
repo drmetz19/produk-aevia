@@ -43,6 +43,12 @@ export function ConsultRoom({ r, visits, templates, time, doctor }: { r: StaffQu
   const [pos, setPos] = useState(50);
   const [viewer, setViewer] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  useEffect(() => {
+    if (!qrOpen) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setQrOpen(false); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [qrOpen]);
   const [qr, setQr] = useState("");
   const [recs, setRecs] = useState<string[]>(r.recommendations);
   const [custom, setCustom] = useState("");

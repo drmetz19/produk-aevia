@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { ImageUp, Link2, Plus, QrCode, Trash2 } from "lucide-react";
 import { MAX_INTAKE_LINKS, isHttpLink, normalizeLink } from "@aevia/core";
@@ -27,6 +27,8 @@ const row = (url = "", source: LinkRow["source"] = "manual"): LinkRow => ({ key:
 
 /** Daftar link hasil pemeriksaan: ketik/tempel, atau ambil dari gambar berisi QR/barcode. */
 function LinksField({ initial }: { initial: LinkRow[] }) {
+  // id label/input dari useId + urutan: penghitung `seq` modul berbeda antara server dan klien (hydration mismatch).
+  const idBase = useId();
   const [links, setLinks] = useState<LinkRow[]>(initial.length ? initial : [row()]);
   const [qrMsg, setQrMsg] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
   const [reading, setReading] = useState(false);
@@ -77,10 +79,10 @@ function LinksField({ initial }: { initial: LinkRow[] }) {
       <ul className="mt-3 space-y-2">
         {links.map((l, i) => (
           <li key={l.key} className="flex items-center gap-2">
-            <label htmlFor={`f-link-${l.key}`} className="sr-only">Link {i + 1}</label>
+            <label htmlFor={`${idBase}-link-${i}`} className="sr-only">Link {i + 1}</label>
             <div className="relative flex-1">
               <input
-                id={`f-link-${l.key}`}
+                id={`${idBase}-link-${i}`}
                 name="link_url"
                 type="text"
                 inputMode="url"
