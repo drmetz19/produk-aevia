@@ -81,7 +81,8 @@ Status: MVP 12/12 fase selesai. Platform berjalan di **Cloudflare Workers + D1 +
 - [ ] Deploy `aevia-console` (console.aevia.biz.id) & `aevia-web` (aevia.biz.id, www) — izin Dokter sudah ada (2026-12-06), tapi deploy dari sesi Claude gagal: proxy sesi mengganti izin unggah aset Cloudflare (401). Jalur: Cloudflare Workers Builds (sambung repo GitHub di dashboard; root `apps/console` / `apps/web`, build `npx opennextjs-cloudflare build`, deploy `npx wrangler deploy`)
 - [ ] Setelah domain Cloudflare jalan: hapus/arsipkan project Vercel + `vercel.json` (`apps/*/vercel.json` masih ada di repo)
 - [ ] Dokter coba QR di produksi: daftar pasien → "QR — unggah dari HP" → scan dengan HP
-- [ ] Tahap 3: pasien melihat hasil analisanya sendiri di member area (permintaan Dokter 2026-12-06)
+- [x] Tahap 3: pasien melihat hasil analisanya sendiri di member area (permintaan Dokter 2026-12-06): web pasien `/c/<slug>/hasil` (foto + tanda, sebelum/sesudah antar kunjungan, catatan dan rekomendasi dokter, tautan laporan), hanya-baca; API `GET /v1/me/analysis-results` dan `/v1/me/analysis-files/:id` terikat ke token pasien. Syarat tampil: kontak CRM pasien tertaut (email sama) dan staf sudah mengisi hasil
+- [x] Tahap 3 lanjutan: tombol "Bagikan ke pasien" / "Tarik kembali" per kunjungan di Ruang konsul (migrasi 0004); hasil baru terlihat pasien setelah dibagikan, tercatat siapa dan kapan
 - [ ] Logo masing-masing klinik tampil di console & tampilan hasil analisa, berdampingan dengan "program by AEVIA"
 - [ ] Hapus pendaftaran uji "Uji Sistem AEVIA" (Cibadak) bersama akun uji sebelum go-live
 - [ ] Nomor WhatsApp, alamat lengkap, jam buka tiap cabang — tombol "Chat cabang" muncul setelah WA diisi

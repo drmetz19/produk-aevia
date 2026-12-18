@@ -9,6 +9,7 @@ import {
   CircleCheck,
   ClipboardList,
   LogOut,
+  ScanFace,
   ScrollText,
   ShieldCheck,
   Stethoscope,
@@ -84,6 +85,7 @@ export default async function Beranda({ params, searchParams }: { params: Promis
     ...(plan ? [{ label: "Lihat rencana", href: `/c/${clinic.slug}/rencana`, Icon: ScrollText }] : []),
     { label: "Mulai check-in", href: `/c/${clinic.slug}/checkin`, Icon: CalendarCheck },
     { label: "Cek progres", href: `/c/${clinic.slug}/progres`, Icon: TrendingUp },
+    { label: "Hasil analisa kulit", href: `/c/${clinic.slug}/hasil`, Icon: ScanFace },
     { label: "Siapkan konsultasi", href: `/c/${clinic.slug}/program`, Icon: Stethoscope },
   ];
   const R = 26;

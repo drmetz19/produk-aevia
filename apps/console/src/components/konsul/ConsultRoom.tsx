@@ -6,7 +6,7 @@ import QRCode from "qrcode";
 import { CalendarDays, Camera, Check, Columns2, ExternalLink, FileText, Image as ImageIcon, Link2, Loader2, Maximize2, MessageCircle, NotebookPen, Plus, QrCode, RotateCcw, ScrollText, Sparkles, SplitSquareHorizontal, Trash2, UnfoldHorizontal, X } from "lucide-react";
 import { MAX_QUICK_FILES, MAX_QUICK_LINKS, QUICK_SERVICE_LABELS, SEVERITY_LABEL, type Annotation, type QuickFile, type StaffQuickRegistration } from "@aevia/core";
 import { ActionForm, Submit } from "@/components/Ui";
-import { addQuickLink, saveAnalysis, saveQuickLinks, setConsultDone } from "@/app/(app)/pengaturan/actions";
+import { addQuickLink, saveAnalysis, saveQuickLinks, setConsultDone, shareResults } from "@/app/(app)/pengaturan/actions";
 import { AnalysisViewer } from "@/components/analisa/AnalysisViewer";
 import { AnalysisUploader } from "@/components/analisa/AnalysisUploader";
 import { readQrLink } from "@/components/analisa/qr";
@@ -33,6 +33,7 @@ function Photo({ f, alt, className }: { f: QuickFile | undefined; alt: string; c
 export function ConsultRoom({ r, visits, templates, time, doctor }: { r: StaffQuickRegistration; visits: StaffQuickRegistration[]; templates: string[]; time: string; doctor: string }) {
   const router = useRouter();
   const files = r.files;
+  const pendingFiles = r.files.filter((x) => !x.shared_at).length;
   const others = visits.filter((v) => v.id !== r.id && v.files.length > 0);
   const [idx, setIdx] = useState(0);
   const [mode, setMode] = useState<Mode>(others.length ? "slider" : "single");
@@ -402,6 +403,46 @@ export function ConsultRoom({ r, visits, templates, time, doctor }: { r: StaffQu
                 <Submit className="rounded-[12px] bg-navy px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-deep disabled:opacity-60">Simpan catatan &amp; rekomendasi</Submit>
               </>
             </ActionForm>
+            <div className={`mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border p-4 ${r.shared_at ? "border-[var(--status-success)]/40 bg-[var(--status-success-bg)]" : "border-sand bg-ivory"}`}>
+              <p className="min-w-0 flex-1 text-[13px] text-navy" role="status">
+                {r.shared_at ? (
+                  <><strong>Sudah dibagikan ke pasien</strong> pada {day(r.shared_at, true)}{r.shared_by_name ? ` oleh ${r.shared_by_name}` : ""}. Perubahan catatan yang Anda simpan langsung terlihat pasien; berkas baru tetap tertutup sampai Anda membagikannya.</>
+                ) : (
+                  <><strong>Belum dibagikan.</strong> Pasien belum melihat foto, catatan, maupun rekomendasi ini. Simpan catatan dulu, lalu bagikan bila sudah siap.</>
+                )}
+                {r.shared_at && pendingFiles > 0 && (
+                  <span className="mt-1 block text-[var(--status-warning)]">
+                    <strong>{pendingFiles} berkas baru belum dibagikan</strong> (mis. dari tautan QR) dan belum terlihat pasien.
+                  </span>
+                )}
+                <span className="mt-1 block text-[12px] text-slate">
+                  {r.patient_account ? (
+                    <>Penerima: akun pasien <strong>{r.patient_account.name || "(tanpa nama)"}</strong> ({r.patient_account.email}).</>
+                  ) : (
+                    <><strong>Belum tertaut akun pasien.</strong> Pasien belum bisa melihat hasil ini sampai ia masuk ke akunnya dan mendaftar lewat akun itu.</>
+                  )}
+                </span>
+              </p>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {r.shared_at && pendingFiles > 0 && (
+                <ActionForm action={shareResults} className="shrink-0" noticeFirst>
+                  <>
+                    <input type="hidden" name="id" value={r.id} />
+                    <Submit className="inline-flex min-h-10 items-center gap-1.5 rounded-[12px] bg-navy px-4 text-[12px] font-semibold text-white hover:bg-deep disabled:opacity-60">Bagikan berkas baru</Submit>
+                  </>
+                </ActionForm>
+              )}
+              <ActionForm action={shareResults} className="shrink-0" noticeFirst>
+                <>
+                  <input type="hidden" name="id" value={r.id} />
+                  {r.shared_at && <input type="hidden" name="unshare" value="1" />}
+                  <Submit className={`inline-flex min-h-10 items-center gap-1.5 rounded-[12px] px-4 text-[12px] font-semibold disabled:opacity-60 ${r.shared_at ? "border border-sand bg-white text-navy hover:bg-ivory" : "bg-navy text-white hover:bg-deep"}`}>
+                    {r.shared_at ? "Tarik kembali" : "Bagikan ke pasien"}
+                  </Submit>
+                </>
+              </ActionForm>
+              </div>
+            </div>
           </section>
         </div>
       </div>
