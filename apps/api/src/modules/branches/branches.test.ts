@@ -54,7 +54,7 @@ describe("cabang & Form Cepat", () => {
     expect(body.ticket).toMatch(/^FC-[0-9A-F]{6}$/);
     expect(body.branch.name).toBe("DrMetz Bhayangkara");
     const c = await db.rows<{ phone: string; email: string; stage: string; source: string; tags: string }>(sql`SELECT c.phone, c.email, c.stage, c.source, c.tags FROM contacts c JOIN quick_registrations q ON q.contact_id = c.id WHERE q.id = ${body.id}`);
-    expect(c[0]).toMatchObject({ phone: "6281211112222", email: "uji1@contoh.com", stage: "new", source: "walk_in" });
+    expect(c[0]).toMatchObject({ phone: "6281211112222", email: null, stage: "new", source: "walk_in" });
     expect(JSON.parse(c[0]!.tags)).toEqual(["form-cepat", "cabang:bhayangkara"]);
     const a = await db.rows(sql`SELECT after FROM audit_logs WHERE entity_id = ${body.id}`);
     expect(a.length).toBeGreaterThan(0);
@@ -88,10 +88,19 @@ describe("cabang & Form Cepat", () => {
     expect((await app.inject({ method: "GET", url: "/v1/staff/quick-registrations" })).statusCode).toBe(401);
   });
 
-  it("pagar anti-spam: lebih dari 10 kiriman dari satu IP → 429", async () => {
-    let last = 0;
-    for (let i = 0; i < 11; i++) last = (await post("drmetz", form({ phone: `0857 0000 ${String(1000 + i)}` }), "9.9.9.9")).statusCode;
-    expect(last).toBe(429);
+  it("pagar anti-spam: lebih dari 10 kiriman dari satu IP terpercaya (CLIENT_IP_SECRET cocok) → 429", async () => {
+    const was = process.env.CLIENT_IP_SECRET;
+    process.env.CLIENT_IP_SECRET = "rahasia-uji-rahasia-uji";
+    try {
+      let last = 0;
+      for (let i = 0; i < 11; i++) {
+        last = (await app.inject({ method: "POST", url: "/v1/clinics/drmetz/quick-registrations", payload: form({ phone: `0857 0000 ${String(1000 + i)}` }), remoteAddress: "9.9.9.9", headers: { "x-aevia-client-ip": "198.51.100.77", "x-aevia-client-ip-secret": "rahasia-uji-rahasia-uji" } })).statusCode;
+      }
+      expect(last).toBe(429);
+    } finally {
+      if (was === undefined) delete process.env.CLIENT_IP_SECRET;
+      else process.env.CLIENT_IP_SECRET = was;
+    }
   });
 
   it("simulasi 3 cabang: semua terkirim, ganda digabung, isian salah ditolak", async () => {

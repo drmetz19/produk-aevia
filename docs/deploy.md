@@ -121,3 +121,11 @@ Staf dan admin platform masuk dengan **email + password** di console (`/masuk`).
 Hash password (scrypt) disimpan di tabel `staff_credentials`, terpisah dari `staff`, dan hanya bisa dibaca koneksi pemilik. Pasien tetap masuk dengan kode OTP.
 
 Migrasi `0014_staff_passwords.sql` wajib dijalankan di database produksi sebelum fitur ini dipakai.
+
+## Pembatas laju Form Cepat (CLIENT_IP_SECRET)
+
+Form Cepat dan tautan unggah QR bersifat publik, jadi dibatasi per pengunjung. Web dan console memanggil API dari Worker ke Worker, sehingga bagi API semua pengunjung tiba dari alamat keluar yang sama. Agar tiap pengunjung punya jatah sendiri, web dan console meneruskan IP pengunjung lewat header `x-aevia-client-ip` bersama `x-aevia-client-ip-secret`, dan API hanya memercayainya bila rahasia itu sama dengan env `CLIENT_IP_SECRET`.
+
+- Isi `CLIENT_IP_SECRET` dengan nilai yang SAMA di tiga Worker: `aevia-api`, `aevia-web`, `aevia-console` (secret, bukan var; mis. `wrangler secret put CLIENT_IP_SECRET` di tiap aplikasi). Buat nilainya dengan `openssl rand -hex 32`.
+- Kosong atau tidak cocok: header IP diabaikan (tidak bisa dipalsukan). Pembatas IP lalu dilonggarkan (60 kiriman per alamat, isi ulang 1 per detik) supaya pengunjung sah tidak saling mengunci, dan pagar per nomor WhatsApp (5 kiriman, isi ulang 1 per 5 menit) tetap berlaku.
+- Terisi dan cocok: tiap pengunjung dibatasi sendiri (10 kiriman, isi ulang 1 per menit).
