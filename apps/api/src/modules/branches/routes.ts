@@ -22,13 +22,32 @@ import {
   patientAnalysisListSchema,
   staffQuickRegistrationSchema,
 } from "@aevia/core";
+import { timingSafeEqual } from "node:crypto";
+import type { FastifyRequest } from "fastify";
 import { requireRole } from "../auth/guard";
+import { verifyToken } from "../auth/tokens";
 import { AuthError } from "../auth/otp";
 import type { AuthCtx } from "../auth/service";
 import type { StorageProvider } from "../../storage";
 import { TokenBucketLimiter } from "../integrations/rate-limit";
 import * as svc from "./service";
 
+/**
+ * IP klien untuk pembatas laju. Header x-aevia-client-ip (diteruskan web/console) HANYA dipercaya bila disertai
+ * x-aevia-client-ip-secret yang sama dengan env CLIENT_IP_SECRET (opsional). Tanpa itu: cf-connecting-ip, lalu req.ip.
+ */
+function clientIp(req: FastifyRequest): string {
+  const secret = process.env.CLIENT_IP_SECRET;
+  const given = req.headers["x-aevia-client-ip-secret"];
+  const fwd = req.headers["x-aevia-client-ip"];
+  if (secret && typeof given === "string" && typeof fwd === "string" && fwd.length <= 64) {
+    const a = Buffer.from(secret);
+    const b = Buffer.from(given);
+    if (a.length === b.length && timingSafeEqual(a, b)) return fwd.split(",")[0]!.trim() || req.ip;
+  }
+  const cf = req.headers["cf-connecting-ip"];
+  return (typeof cf === "string" && cf.length <= 64 ? cf.trim() : "") || req.ip;
+}
 const slugParam = z.object({ slug: z.string().min(1).max(64) });
 const idParam = z.object({ id: z.uuid() });
 const fileParam = z.object({ fileId: z.uuid() });
@@ -50,15 +69,17 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
     "/v1/clinics/:slug/quick-registrations",
     { schema: { tags: ["cabang"], summary: "Kirim Form Cepat (tanpa login). Membuat/menautkan kontak CRM lewat nomor WhatsApp.", params: slugParam, body: quickRegistrationInputSchema, response: { 201: quickRegistrationReceiptSchema } } },
     async (req, reply) => {
-      // Web pasien meneruskan IP pengunjung (server action Next memanggil API dari IP servernya sendiri).
-      const fwd = req.headers["x-aevia-client-ip"];
-      const ip = (typeof fwd === "string" && fwd.length <= 64 ? fwd.split(",")[0]!.trim() : "") || req.ip;
+      const ip = clientIp(req);
       const lim = limiter.take(`${ip}:${req.params.slug}`, ctx.now().getTime());
       if (!lim.ok) {
         reply.header("retry-after", String(lim.retryAfterSeconds));
         throw new AuthError(429, "too_many_requests", "Terlalu banyak pendaftaran dari perangkat ini. Silakan coba lagi beberapa menit lagi.");
       }
-      return reply.code(201).send(await svc.submitQuickRegistration(ctx.db, req.params.slug, req.body, ctx.now()));
+      // Token pasien opsional: pendaftar yang login boleh menautkan kunjungan ke akunnya sendiri (lihat linkContact).
+      const h = req.headers.authorization;
+      const pr = h?.startsWith("Bearer ") ? await verifyToken(ctx.secret, h.slice(7), ctx.now()) : null;
+      const patient = pr && pr.role === "patient" && pr.clinic_id ? { id: pr.sub, clinicId: pr.clinic_id } : null;
+      return reply.code(201).send(await svc.submitQuickRegistration(ctx.db, req.params.slug, req.body, ctx.now(), false, patient));
     },
   );
   app.get(
@@ -111,8 +132,7 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
     "/v1/upload-links/:token/files",
     { schema: { tags: ["cabang"], summary: "Unggah satu berkas lewat tautan (publik, tanpa login).", params: tokenParam, response: { 201: publicUploadReceiptSchema, 404: errorSchema, 410: errorSchema } }, bodyLimit: MAX_QUICK_FILE_BYTES + 1024 },
     async (req, reply) => {
-      const fwd = req.headers["x-aevia-client-ip"];
-      const ip = (typeof fwd === "string" && fwd.length <= 64 ? fwd.split(",")[0]!.trim() : "") || req.ip;
+      const ip = clientIp(req);
       const lim = upLimiter.take(`${ip}:upload`, ctx.now().getTime());
       if (!lim.ok) {
         reply.header("retry-after", String(lim.retryAfterSeconds));
