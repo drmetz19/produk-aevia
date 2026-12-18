@@ -21,6 +21,9 @@ import {
   staffQuickRegistrationListSchema,
   patientAnalysisListSchema,
   staffQuickRegistrationSchema,
+  patientAccountSearchQuerySchema,
+  patientAccountListSchema,
+  quickAccountLinkSchema,
 } from "@aevia/core";
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyRequest } from "fastify";
@@ -119,6 +122,21 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
     "/v1/staff/quick-registrations/:id/share",
     { schema: { tags: ["cabang"], summary: "Tarik kembali hasil yang sudah dibagikan; pasien tidak melihatnya lagi.", params: idParam, response: { 200: staffQuickRegistrationSchema } }, preHandler: guard },
     async (req) => svc.setQuickShared(sc(req), req.params.id, false),
+  );
+  app.get(
+    "/v1/staff/patient-accounts",
+    { schema: { tags: ["cabang"], summary: "Cari akun pasien klinik ini lewat email (untuk menautkan kunjungan).", querystring: patientAccountSearchQuerySchema, response: { 200: patientAccountListSchema } }, preHandler: guard },
+    async (req) => svc.searchPatientAccounts(sc(req), req.query.q),
+  );
+  app.put(
+    "/v1/staff/quick-registrations/:id/account",
+    { schema: { tags: ["cabang"], summary: "Tautkan kunjungan ke akun pasien. Tidak membagikan hasil; kunjungan yang sudah tertaut ke akun lain ditolak (409).", params: idParam, body: quickAccountLinkSchema, response: { 200: staffQuickRegistrationSchema } }, preHandler: guard },
+    async (req) => svc.linkQuickAccount(sc(req), req.params.id, req.body.patient_id),
+  );
+  app.delete(
+    "/v1/staff/quick-registrations/:id/account",
+    { schema: { tags: ["cabang"], summary: "Lepas tautan kunjungan dari akun pasien.", params: idParam, response: { 200: staffQuickRegistrationSchema } }, preHandler: guard },
+    async (req) => svc.unlinkQuickAccount(sc(req), req.params.id),
   );
   app.post(
     "/v1/staff/quick-registrations",
