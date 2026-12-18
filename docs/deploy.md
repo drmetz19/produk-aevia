@@ -1,123 +1,149 @@
-# Deploy: Supabase + Vercel
+# Deploy: Cloudflare Workers + D1 + R2
 
-Panduan langkah demi langkah. Web dan console sudah ter-deploy di Vercel. Project API dibangun dengan `pnpm --filter @aevia/api build:vercel` (esbuild → Build Output API v3 di `apps/api/.vercel/output`), karena runtime Vercel tidak bisa memuat paket workspace `@aevia/*` yang berupa TypeScript mentah. PGlite diganti stub di bundel produksi.
+Semua di satu akun Cloudflare: 3 Worker dari satu repo, 1 database D1, 1 bucket R2. Tidak ada layanan database atau hosting lain (Supabase, Neon, dan Vercel sudah tidak dipakai).
 
-Arsitektur: 4 project Vercel dari satu repo (root directory berbeda) + 1 project Supabase.
-
-| Project Vercel | Root Directory | Isi |
+| Bagian | Di mana | Isi |
 | --- | --- | --- |
-| `aevia-api` | `apps/api` | REST API + OpenAPI (`/docs`) + Cron dispatcher |
-| `aevia-web` | `apps/web` | Web pasien per klinik (`/c/:slug`), domain klinik |
-| `aevia-console` | `apps/console` | Konsol staf klinik dan admin platform |
-| `aevia-mcp` | `apps/mcp` | Server MCP Streamable HTTP (`/mcp`), opsional |
+| `aevia-api` | Worker (`apps/api`, `wrangler.jsonc`) | REST API Fastify + OpenAPI JSON (`/v1/openapi.json`) + Cron Trigger dispatcher tiap menit |
+| `aevia-web` | Worker via OpenNext (`apps/web`) | Web pasien per klinik (`/c/:slug`), domain klinik |
+| `aevia-console` | Worker via OpenNext (`apps/console`) | Konsol staf klinik dan admin platform |
+| Database | Cloudflare D1 `aevia` (binding `DB`) | Skema SQLite + migrasi di `packages/db/migrations-d1` |
+| Berkas | R2 bucket privat `aevia-files` (binding `FILES`) | Foto klinis, hasil analisa, aset merek; hanya lewat URL bertanda tangan API |
+| `apps/mcp` | Proses Node (`pnpm --filter @aevia/mcp start:http`) | Server MCP Streamable HTTP, opsional; belum berjalan di Workers |
 
-## 1. Supabase
+## Catatan teknis
 
-1. Buat project. Catat **Database password**.
-2. Ambil connection string (Project Settings → Database):
-   - **Migrasi dan seed**: koneksi langsung (`:5432`) atau Session pooler.
-   - **Runtime API (Vercel)**: Transaction pooler (`:6543`). Aman untuk AEVIA karena `SET LOCAL ROLE` dan `set_config(…, true)` hanya berlaku di dalam transaksi.
-   - Tambahkan `?sslmode=require` pada URL (terenkripsi, tanpa verifikasi rantai sertifikat seperti libpq). Untuk verifikasi penuh, isi `DATABASE_SSL_CA` dengan sertifikat CA Supabase (PEM).
-3. **Role aplikasi `aevia_app`.** Migrasi 0001 membuatnya otomatis (`CREATE ROLE aevia_app NOLOGIN NOSUPERUSER NOBYPASSRLS` lalu `GRANT aevia_app TO CURRENT_USER`). Syarat: role yang dipakai di `DATABASE_URL` (di Supabase biasanya `postgres`) boleh `CREATE ROLE`. Bila ditolak, buat manual sekali dari SQL Editor lalu jalankan ulang migrasi:
-   ```sql
-   CREATE ROLE aevia_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
-   GRANT aevia_app TO postgres;
-   ```
-   `aevia_app` **harus bukan superuser dan tanpa BYPASSRLS**; itulah yang membuat isolasi antarklinik (RLS) berlaku. Jangan pernah mengisi `DATABASE_URL` dengan role superuser untuk runtime.
-4. Migrasi (dari mesin Anda atau CI):
-   ```bash
-   DATABASE_URL='postgres://postgres:…@db.xxxx.supabase.co:5432/postgres?sslmode=require' pnpm db:migrate
-   ```
-   Idempoten dan tercatat di tabel `_migrations`. Jangan menjalankan dua migrasi bersamaan. Migrasi 0013 otomatis mencabut hak role `anon`/`authenticated` (PostgREST) dari semua tabel; API AEVIA tidak memakai PostgREST.
-5. Data demo hanya untuk staging: `DATABASE_URL=… pnpm db:seed`. **Jangan seed di produksi.** Buat klinik pertama lewat admin platform; admin platform pertama dimasukkan manual:
-   ```sql
-   INSERT INTO platform_admins (email, name) VALUES ('anda@perusahaan.id', 'Nama Anda');
-   ```
-6. **Storage**: buat bucket **privat** `skin-photos` (jangan public). API memakai service role key dan membuat URL bertanda tangan; foto klinis tidak pernah dilayani publik.
+- **Isolasi antarklinik** (D1 tidak punya RLS): setiap kueri di `withTenant(clinicId, …)` diperiksa penjaga di `packages/db/src/tenant.ts`. Kueri ke tabel milik klinik yang tidak menyaring `clinic_id` klinik aktif ditolak (galat, bukan data bocor). Tabel baru milik klinik wajib didaftarkan di `TENANT_TABLES`. Test: `packages/db/src/tenant.test.ts`.
+- **Tanpa transaksi interaktif** (D1 menolak `BEGIN`): penulisan yang harus atomik memakai `batch` atau satu `UPDATE … WHERE … RETURNING` bersyarat.
+- **Kekekalan** resep, rencana bertanda tangan, dan audit log dijaga trigger SQLite (`RAISE(ABORT)`) di migrasi.
+- **Sinkron CRM**: `emitEvent` dan `onPatientCreated` di `packages/db/src/crm-sync.ts`.
+- Fastify berjalan sebagai server `node:http` di dalam Worker (`httpServerHandler` dari `cloudflare:node`), lihat `apps/api/src/worker/index.ts`. Db dibuat per permintaan dari binding D1.
+- Workers melarang membuat kode dari string. Router Fastify (`find-my-way`) di-patch tanpa `new Function` (`patches/find-my-way@9.9.0.patch`, dipasang otomatis pnpm).
+- Dev dan test di Node memakai Miniflare (D1 yang sama dengan produksi). Di bundel Worker, `miniflare` diganti stub (`alias` di `wrangler.jsonc`). Swagger UI (`/docs`) dimatikan di Worker.
 
-## 2. Vercel
+## 1. Buat resource (sekali)
 
-Untuk tiap project: Import repo, set **Root Directory** sesuai tabel, dan biarkan `vercel.json` di folder itu menentukan install/build. Aktifkan "Include source files outside of the Root Directory" (workspace `packages/*` dipakai bersama).
+> Status 6 Des 2026: D1 `aevia` (APAC, id sudah di `apps/api/wrangler.jsonc`) dan R2 `aevia-files` sudah dibuat. Lewati bagian ini; mulai dari admin platform pertama dan secret.
 
-### Region fungsi
+```bash
+cd apps/api
+npx wrangler login
+npx wrangler d1 create aevia --location apac     # salin database_id ke wrangler.jsonc
+npx wrangler r2 bucket create aevia-files
+npx wrangler d1 migrations apply aevia --remote  # buat semua tabel
+```
 
-`vercel.json` ketiga project (dan `.vc-config.json` bundel API) memakai `"regions": ["icn1"]` (Seoul), satu region dengan database Supabase (`ap-northeast-2`). Satu request API melakukan beberapa query dalam transaksi; bila fungsi jalan di region lain (sebelumnya `sin1`, Singapura: ±70 ms per query), jeda itu terkumpul per query sehingga aksi sederhana bisa butuh beberapa detik. Bila database dipindah, ubah region ini ikut.
+### Admin platform pertama (langkah manual, sekali)
+
+Tidak ada seed di produksi dan tidak ada layar untuk membuat admin platform pertama, jadi baris pertama di tabel `platform_admins` dimasukkan sendiri lewat `wrangler d1 execute`. Ganti nilai di dalam tanda `<...>`:
+
+```bash
+cd apps/api
+npx wrangler d1 execute aevia --remote --command "INSERT INTO platform_admins (id, email, name, created_at) VALUES (lower(hex(randomblob(16))), '<email-admin>', '<nama-admin>', unixepoch()*1000)"
+```
+
+Kolom `created_at` berisi milidetik sejak epoch (`unixepoch()*1000`). Email harus unik. Setelah itu admin masuk di console dengan kode OTP yang dikirim ke email tersebut, lalu membuat klinik pertama dari menu Admin → Klinik. Periksa hasilnya:
+
+```bash
+npx wrangler d1 execute aevia --remote --command "SELECT id, email, name FROM platform_admins"
+```
+
+Jangan menjalankan `pnpm db:seed` di produksi (data demo hanya untuk dev dan staging).
+
+### Secret API (`apps/api`)
+
+```bash
+npx wrangler secret put JWT_SECRET          # openssl rand -base64 48
+npx wrangler secret put ENCRYPTION_KEY      # openssl rand -hex 32; jangan hilang atau diganti
+npx wrangler secret put CRON_SECRET         # openssl rand -hex 24
+npx wrangler secret put MAILKETING_API_TOKEN
+npx wrangler secret put OTP_FROM_EMAIL      # mis. Klinik Anda <masuk@domain.id>
+npx wrangler secret put CONSOLE_URL         # URL console, untuk tautan atur password staf
+npx wrangler secret put ANTHROPIC_API_KEY   # opsional
+```
+
+`NODE_ENV=production` dan `STORAGE_DRIVER=r2` sudah ada di `vars` pada `wrangler.jsonc`. Produksi menolak start tanpa pengirim email OTP (Mailketing atau Resend), `JWT_SECRET` kurang dari 32 karakter, atau `ENCRYPTION_KEY` kosong.
+
+## 2. Deploy
+
+**Otomatis:** GitHub Actions `Deploy Cloudflare` (`.github/workflows/deploy-cloudflare.yml`) berjalan **tiap push ke `main`** (atau manual dari tab Actions). Urutannya: migrasi D1 remote, isi secret Worker, lalu deploy API, web, dan console. Artinya **menggabungkan PR yang berisi migrasi baru langsung menjalankan migrasi itu di D1 produksi**. Secret repo yang dibutuhkan: `CLOUDFLARE_API_TOKEN` (template "Edit Cloudflare Workers" + izin D1 Edit), `MAILKETING_API_TOKEN`, `OTP_FROM_EMAIL`. `JWT_SECRET`, `ENCRYPTION_KEY`, dan `CRON_SECRET` dibuat acak sekali di Worker bila belum ada.
+
+**Manual dari komputer:**
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --filter @aevia/api deploy:cf
+pnpm --filter @aevia/web build:cf && pnpm --filter @aevia/web deploy:cf
+pnpm --filter @aevia/console build:cf && pnpm --filter @aevia/console deploy:cf
+```
+
+Migrasi baru: tambah `packages/db/migrations-d1/NNNN_nama.sql`, uji lokal, lalu `npx wrangler d1 migrations apply aevia --remote` sebelum deploy API (workflow melakukannya otomatis).
 
 ### Matriks environment
 
-| Variabel | api | web | console | mcp | Keterangan |
-| --- | :-: | :-: | :-: | :-: | --- |
-| `DATABASE_URL` | ✔ | | | | Transaction pooler Supabase, `?sslmode=require` |
-| `JWT_SECRET` | ✔ | | | | Min. 32 karakter acak (`openssl rand -base64 48`). Produksi menolak nilai bawaan |
-| `ENCRYPTION_KEY` | ✔ | | | | 32 byte: `openssl rand -hex 32`. Mengenkripsi rahasia webhook/konektor. **Jangan hilang atau diganti** tanpa memutar semua rahasia |
-| `CRON_SECRET` | ✔ | | | | Vercel Cron mengirimnya sebagai `Authorization: Bearer`. `/v1/internal/dispatch` menjawab 503 bila kosong |
-| `ANTHROPIC_API_KEY` | ✔ | | | | Opsional. Tanpa ini mode LLM tidak dapat dinyalakan klinik; Sovia memakai skrip |
-| `ANTHROPIC_MODEL` | ✔ | | | | Opsional. Default `claude-sonnet-5-5` |
-| `STORAGE_DRIVER` | ✔ | | | | `supabase` di produksi (`local` hanya dev) |
-| `SUPABASE_URL` | ✔ | | | | `https://xxxx.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | ✔ | | | | Rahasia server; jangan di klien |
-| `SUPABASE_BUCKET` | ✔ | | | | Default `skin-photos` |
-| `MAILKETING_API_TOKEN` | ✔ | | | | Pengirim email OTP (diutamakan). Token dari menu Integrasi Mailketing. **Produksi wajib salah satu: Mailketing atau Resend** |
-| `RESEND_API_KEY` | | | | | Alternatif bila tidak memakai Mailketing |
-| `OTP_FROM_EMAIL` | ✔ | | | | Mis. `Klinik Anda <masuk@domain.id>`; email harus terdaftar di menu Add Domain Mailketing (atau terverifikasi di Resend) |
-| `CONSOLE_URL` | ✔ | | | | URL console untuk link atur password staf (mis. `https://aevia-console.vercel.app`). Default produksi: `https://aevia-console.vercel.app` |
-| `API_URL` | | ✔ | ✔ | | URL API dari server Next.js (mis. `https://api.domain.id`) |
-| `API_PUBLIC_URL` | | | ✔ | | URL API yang dapat dijangkau browser (foto di konsol) |
-| `PLATFORM_HOSTS` | | ✔ | | | Host platform yang bukan domain klinik, mis. `app.domain.id` |
-| `AEVIA_API_URL` | | | | ✔ | URL API untuk server MCP |
+| Variabel | api | web | console | Keterangan |
+| --- | :-: | :-: | :-: | --- |
+| `JWT_SECRET` | ✔ | | | Secret Worker. Min. 32 karakter acak |
+| `ENCRYPTION_KEY` | ✔ | | | Secret Worker. 32 byte hex; mengenkripsi rahasia webhook/konektor |
+| `CRON_SECRET` | ✔ | | | Secret Worker. `/v1/internal/dispatch` menjawab 503 bila kosong |
+| `MAILKETING_API_TOKEN` | ✔ | | | Pengirim email OTP (diutamakan). Produksi wajib Mailketing atau Resend |
+| `RESEND_API_KEY` | ✔ | | | Alternatif bila tidak memakai Mailketing |
+| `OTP_FROM_EMAIL` | ✔ | | | Email pengirim, harus terdaftar/terverifikasi di penyedia email |
+| `CONSOLE_URL` | ✔ | | | URL console untuk tautan atur password staf |
+| `ANTHROPIC_API_KEY` | ✔ | | | Opsional. Tanpa ini mode LLM tidak bisa dinyalakan; Sovia memakai skrip |
+| `ANTHROPIC_MODEL` | ✔ | | | Opsional. Default `claude-sonnet-5-5` |
+| `API_URL` | | ✔ | ✔ | `vars` di `wrangler.jsonc`: URL Worker API |
+| `API_PUBLIC_URL` | | | ✔ | URL API yang dijangkau browser (foto di konsol) |
+| `PATIENT_WEB_URL` | | | ✔ | URL web pasien, untuk tautan undangan WhatsApp |
+| `PLATFORM_HOSTS` | | ✔ | | Host platform yang bukan domain klinik |
 
-Catatan:
-- `DATABASE_URL` dan rahasia lain jangan di-commit. `.env.example` hanya contoh.
-- Rahasia web/console tidak butuh `JWT_SECRET`: token sesi dipegang cookie httpOnly (`sid_<slug>` web, `ssid` konsol) dan diverifikasi API.
+Rahasia jangan di-commit; `.env.example` hanya contoh untuk dev lokal. Web dan console tidak butuh `JWT_SECRET`: token sesi dipegang cookie httpOnly (`sid_<slug>` web, `ssid` konsol) dan diverifikasi API.
 
 ### Cron dispatcher
 
-`apps/api/vercel.json` mendaftarkan `GET /v1/internal/dispatch` tiap menit. Vercel mengirim `Authorization: Bearer $CRON_SECRET` otomatis bila `CRON_SECRET` diatur. Cron tiap menit membutuhkan plan Pro; di Hobby hanya harian, sehingga retry webhook/konektor (1 dan 5 menit) tidak akan tepat waktu. Alternatif: jalankan `pnpm --filter @aevia/api dispatch -- --watch` di server mana pun yang punya `DATABASE_URL`, atau panggil endpoint dari penjadwal luar.
+`triggers.crons` di `apps/api/wrangler.jsonc` memicu dispatcher tiap menit (retry webhook/konektor, pengingat). Tidak butuh penjadwal luar.
 
 ### Domain klinik
 
-Tambahkan domain klinik ke project `aevia-web` di Vercel (Domains). Admin klinik mengisi domain di Pengaturan → Merek; admin platform memverifikasinya (Admin → Klinik). Setelah itu `proxy.ts` memetakan host ke `/c/:slug`.
-
-### API sebagai Vercel Function
-
-`apps/api/src/vercel.ts` membungkus Fastify (satu app per instance, tanpa migrasi saat start). Saat build, `scripts/build-vercel.mjs` membundelnya dengan esbuild ke `.vercel/output` (Build Output API v3); semua path diarahkan ke fungsi itu. Cron tetap didefinisikan di `vercel.json`.
+Tambahkan domain klinik sebagai custom domain Worker `aevia-web` di Cloudflare. Admin klinik mengisi domain di Pengaturan → Merek; admin platform memverifikasinya (Admin → Klinik). Setelah itu `proxy.ts` memetakan host ke `/c/:slug`.
 
 ## 3. Urutan deploy pertama
 
-1. Supabase: bucket, `pnpm db:migrate`, platform admin pertama.
-2. Vercel `aevia-api` dengan semua variabel di atas. Cek `GET /health` dan `/docs`.
-3. `aevia-web` dan `aevia-console` dengan `API_URL`.
+1. D1 + R2 dibuat, `migrations apply --remote`, admin platform pertama (bagian 1).
+2. Secret API; deploy `aevia-api`. Cek `GET /health` dan `/v1/openapi.json`.
+3. Deploy `aevia-web` dan `aevia-console` dengan `API_URL`.
 4. Admin platform masuk di konsol (OTP via email), membuat klinik pertama.
-5. Uji alur: pasien masuk → assessment → permintaan konsultasi → staf menerima.
-6. (Opsional) `aevia-mcp`.
+5. Uji alur: pasien masuk, assessment, permintaan konsultasi, staf menerima.
+6. (Opsional) `apps/mcp`.
 
 ## 4. Pemeriksaan keamanan sebelum rilis
 
-- [ ] `JWT_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET` acak dan berbeda; tersimpan hanya di Vercel.
-- [ ] Bucket `skin-photos` privat; `STORAGE_DRIVER=supabase`.
-- [ ] `aevia_app` bukan superuser dan tanpa BYPASSRLS (`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname='aevia_app'` → `f, f`).
-- [ ] Role `anon`/`authenticated` tidak punya hak pada tabel publik (migrasi 0013).
+- [ ] `JWT_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET` acak dan berbeda; tersimpan hanya sebagai secret Worker.
+- [ ] Bucket R2 `aevia-files` privat (tanpa domain publik/r2.dev); berkas hanya lewat URL bertanda tangan API.
+- [ ] Penjaga tenant aktif: `pnpm --filter @aevia/db test` lulus, tabel milik klinik terdaftar di `TENANT_TABLES`.
 - [ ] Email OTP terkirim dari domain terverifikasi; tidak ada kode OTP di log produksi.
-- [ ] Data seed demo tidak ada di database produksi.
+- [ ] Data seed demo tidak ada di D1 produksi.
 
-## 5. Menjalankan test terhadap Postgres sungguhan
+## 5. Uji lokal (tanpa akun Cloudflare)
 
 ```bash
-AEVIA_TEST_PG_URL=postgres://owner:pw@localhost:5432/postgres pnpm test
+pnpm dev                                    # API Node + D1 lokal (Miniflare, .data/d1) berisi klinik demo
+pnpm test                                   # seluruh suite; D1 diuji di Miniflare
+# atau persis seperti produksi:
+cd apps/api
+npx wrangler d1 migrations apply aevia --local
+npx wrangler dev --var NODE_ENV:development # API di :8787, D1 dan R2 lokal; kode OTP tercetak di log
 ```
 
-Setiap test membuat database sementara (role pemilik butuh `CREATEDB`) dan menghapusnya setelahnya. Aktif hanya bila variabel itu diisi; default test memakai PGlite.
-
+Web/console: `pnpm build:cf` lalu `npx wrangler dev --var API_URL:http://localhost:8787 --var API_PUBLIC_URL:http://localhost:8787`.
 
 ## Login staf (password)
 
 Staf dan admin platform masuk dengan **email + password** di console (`/masuk`). Password tidak pernah dikirim atau diketik oleh admin:
 
-1. Admin platform membuat klinik → admin klinik otomatis menerima email **"Atur password akun staf Anda"** (link berlaku 72 jam).
-2. Admin klinik mengundang staf (Pengaturan → Staf) → staf menerima email yang sama.
-3. Lupa password / link kedaluwarsa → console `/lupa-password` (link reset berlaku 60 menit, maks 3 permintaan per jam).
-4. 5× salah password → akun terkunci 15 menit. Login kode email (`/masuk/kode`) tetap tersedia sebagai cadangan.
+1. Admin platform membuat klinik, lalu admin klinik otomatis menerima email **"Atur password akun staf Anda"** (tautan berlaku 72 jam).
+2. Admin klinik mengundang staf (Pengaturan → Staf); staf menerima email yang sama.
+3. Lupa password atau tautan kedaluwarsa: console `/lupa-password` (tautan reset berlaku 60 menit, maks 3 permintaan per jam).
+4. 5 kali salah password: akun terkunci 15 menit. Login kode email (`/masuk/kode`) tetap tersedia sebagai cadangan.
 
-Hash password (scrypt) disimpan di tabel `staff_credentials`, terpisah dari `staff`, dan hanya bisa dibaca koneksi pemilik. Pasien tetap masuk dengan kode OTP.
-
-Migrasi `0014_staff_passwords.sql` wajib dijalankan di database produksi sebelum fitur ini dipakai.
+Hash password (scrypt) disimpan di tabel `staff_credentials`, terpisah dari `staff`. Pasien masuk dengan kode OTP.

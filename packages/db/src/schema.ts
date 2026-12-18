@@ -1,5 +1,5 @@
 /**
- * Skema Cloudflare D1 (SQLite). Nama tabel/kolom sama dengan skema Postgres lama.
+ * Skema Cloudflare D1 (SQLite). Nama tabel/kolom mengikuti migrasi di migrations-d1.
  * - id uuid → text, diisi crypto.randomUUID() oleh aplikasi
  * - timestamptz → integer milidetik (Date di aplikasi)
  * - jsonb & text[] → text JSON

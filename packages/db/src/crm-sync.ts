@@ -3,7 +3,7 @@ import type { Tx } from "./client";
 import { assessments, carePlans, consultationRequests, consultations, contactStageHistory, contacts, events, patients } from "./schema";
 
 /**
- * Sinkron CRM otomatis (dulu trigger Postgres di migrasi 0015; D1/SQLite tidak punya plpgsql).
+ * Sinkron CRM otomatis (dijalankan aplikasi dalam transaksi yang sama; D1/SQLite tidak punya trigger prosedural).
  * - onPatientCreated: pasien baru → kontak dibuat/ditautkan (email sama) dengan fase yang dibuktikan datanya.
  * - emitEvent: catat event outbox, lalu naikkan fase kontak bila event-nya penanda fase.
  * Semua kueri menyaring clinic_id supaya lolos penjaga tenant.
