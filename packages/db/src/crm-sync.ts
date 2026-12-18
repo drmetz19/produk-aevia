@@ -3,7 +3,7 @@ import type { Tx } from "./client";
 import { assessments, carePlans, consultationRequests, consultations, contactStageHistory, contacts, events, patients, quickRegistrations } from "./schema";
 
 /**
- * Sinkron CRM otomatis (dulu trigger Postgres di migrasi 0015; D1/SQLite tidak punya plpgsql).
+ * Sinkron CRM otomatis (dijalankan aplikasi dalam transaksi yang sama; D1/SQLite tidak punya trigger prosedural).
  * - onPatientCreated: pasien baru → kontak dibuat/ditautkan (email sama) dengan fase yang dibuktikan datanya.
  * - emitEvent: catat event outbox, lalu naikkan fase kontak bila event-nya penanda fase.
  * Semua kueri menyaring clinic_id supaya lolos penjaga tenant.
@@ -89,8 +89,15 @@ export async function contactForPatient(tx: Tx, clinicId: string, patientId: str
   const id = crypto.randomUUID();
   const ins = tx.insert(contacts).values({ id, clinicId, patientId, name: p.name, email: taken ? null : email, source: "aevia", stage: st, stageChangedAt: at, createdAt: at, updatedAt: at });
   const hist = tx.insert(contactStageHistory).values({ clinicId, contactId: id, fromStage: null, toStage: st, mode: "auto", trigger, at });
-  if (emit) await tx.batch([ins, hist, tx.insert(events).values({ clinicId, type: "contact.created", payload: { contact_id: id, patient_id: patientId, stage: st }, createdAt: at })]);
-  else await tx.batch([ins, hist]);
+  try {
+    if (emit) await tx.batch([ins, hist, tx.insert(events).values({ clinicId, type: "contact.created", payload: { contact_id: id, patient_id: patientId, stage: st }, createdAt: at })]);
+    else await tx.batch([ins, hist]);
+  } catch (e) {
+    // Dua permintaan serentak untuk pasien yang sama: indeks unik contacts.patient_id menolak yang kedua (batch atomik, tanpa sisa).
+    const [won] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.clinicId, clinicId), eq(contacts.patientId, patientId)));
+    if (!won) throw e;
+    return won.id;
+  }
   return id;
 }
 

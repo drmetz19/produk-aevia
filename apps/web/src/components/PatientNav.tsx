@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { ClipboardList, House, LayoutGrid, ScrollText, TrendingUp } from "lucide-react";
 
-export type PatientTab = "beranda" | "assessment" | "program" | "rencana" | "progres";
+/** "hasil" tidak punya tab sendiri (tab bar 5 kolom); dibuka dari Beranda dan Progres. */
+export type PatientTab = "beranda" | "assessment" | "program" | "rencana" | "progres" | "hasil";
 
 const TABS: { key: PatientTab; label: string; Icon: typeof House }[] = [
   { key: "beranda", label: "Beranda", Icon: House },

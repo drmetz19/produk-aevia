@@ -1,6 +1,8 @@
-# Sisa pekerjaan — AEVIA (per 2026-10-23, diperbarui 2026-12-06)
+# Sisa pekerjaan — AEVIA (per 2026-10-23, diperbarui 2026-12-18)
 
-Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Vercel aevia-web/api/console), belum ada pasien sungguhan.
+Status: MVP 12/12 fase selesai. Platform berjalan di **Cloudflare Workers + D1 + R2** (panduan: `docs/deploy.md`); Supabase, Neon, dan Vercel tidak dipakai lagi. Belum ada pasien sungguhan.
+
+> Bagian A–C dan G di bawah adalah catatan sejarah dari masa Supabase + Vercel (Okt 2026) dan dipertahankan sebagai riwayat; yang masih berlaku ada di bagian D–F dan I–K.
 
 ## A. Sudah dicek & beres (2026-10-23)
 
@@ -14,7 +16,7 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [x] Kode: produksi menolak start tanpa pengirim email OTP, `JWT_SECRET` < 32 karakter, atau `ENCRYPTION_KEY` kosong → kode OTP tidak pernah masuk log produksi
 - [x] Migrasi 0016 dibuat (temuan Supabase advisor): `search_path` tetap untuk fungsi guard + kebijakan RLS dihitung sekali per query
 
-## B. Vercel (dicek via MCP 2026-10-23)
+## B. Vercel (riwayat; sudah digantikan Cloudflare, lihat bagian J)
 
 - [x] Production ketiga project **READY** dari `main` (8a3f5ed, 9 Okt); tanpa error runtime 7 hari terakhir
 - [x] `aevia-api.vercel.app/health` → `{"status":"ok"}`; `/v1/clinics/drmetz/public` → data klinik (API ↔ database tersambung)
@@ -31,9 +33,9 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [x] `claude/busy-ramanujan-xbdou2` — perbaikan tes, runner migrasi, migrasi 0016, tombol "Menyimpan…", region Seoul, daftar ini
 - [ ] Hapus branch lama yang sudah tercakup di `main` (mis. `claude/ecstatic-tesla-d8c6g4`)
 
-## C. Teknis — butuh izin terapkan ke database produksi
+## C. Teknis — migrasi database (riwayat)
 
-- [ ] Terapkan migrasi `0015_crm_contacts` lalu `0016_advisor_fixes` (urutan ini) — `pnpm db:migrate` dengan `DATABASE_URL` produksi, atau lewat Supabase. Tanpa 0015, endpoint CRM gagal; fitur lain tidak terpengaruh
+- [x] Migrasi Postgres lama (0015, 0016, dst.) tidak dipakai lagi: skema D1 dimulai dari `packages/db/migrations-d1/0001_base.sql`. Migrasi D1 berikutnya berjalan otomatis lewat workflow deploy saat push ke `main`
 
 ## D. Keputusan dr. Metz / bisnis (menyusul)
 
@@ -55,10 +57,9 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [ ] Satu alur penuh di produksi: pasien masuk → consent → assessment → konsultasi → SOAP/resep → rencana bertanda tangan → check-in. Pakai email khusus uji; audit log append-only, jadi jejak uji tidak bisa dihapus bersih
 - [ ] Email OTP benar-benar sampai (bukan spam) dari domain klinik
 
-## G. Opsional — performa saat data membesar (Supabase advisor, level INFO)
+## G. Opsional — performa saat data membesar
 
-- [ ] 33 foreign key tanpa indeks penutup (mayoritas `clinic_id`) — tambahkan bila query/hapus mulai lambat
-- [ ] 13 indeks "belum terpakai" — wajar karena belum ada trafik; tinjau ulang setelah 1–2 bulan pemakaian
+- [ ] Tinjau indeks D1 (`EXPLAIN QUERY PLAN`) setelah 1–2 bulan pemakaian; tambahkan indeks hanya untuk query yang terbukti lambat (catatan advisor Supabase lama tidak berlaku lagi)
 
 ## I. Cabang + Form Cepat (2026-12-06)
 
@@ -78,9 +79,10 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [x] Migrasi `0022_upload_links` di Neon + Worker live (izin Dokter 2026-12-06, versi 749906c8)
 - [x] Fase 4 kode: console & web di Workers (OpenNext), lulus uji `wrangler dev`
 - [ ] Deploy `aevia-console` (console.aevia.biz.id) & `aevia-web` (aevia.biz.id, www) — izin Dokter sudah ada (2026-12-06), tapi deploy dari sesi Claude gagal: proxy sesi mengganti izin unggah aset Cloudflare (401). Jalur: Cloudflare Workers Builds (sambung repo GitHub di dashboard; root `apps/console` / `apps/web`, build `npx opennextjs-cloudflare build`, deploy `npx wrangler deploy`)
-- [ ] Setelah domain Cloudflare jalan: hapus/arsipkan project Vercel + `vercel.json`
+- [ ] Setelah domain Cloudflare jalan: hapus/arsipkan project Vercel + `vercel.json` (`apps/*/vercel.json` masih ada di repo)
 - [ ] Dokter coba QR di produksi: daftar pasien → "QR — unggah dari HP" → scan dengan HP
-- [ ] Tahap 3: pasien melihat hasil analisanya sendiri di member area (permintaan Dokter 2026-12-06)
+- [x] Tahap 3: pasien melihat hasil analisanya sendiri di member area (permintaan Dokter 2026-12-06): web pasien `/c/<slug>/hasil` (foto + tanda, sebelum/sesudah antar kunjungan, catatan dan rekomendasi dokter, tautan laporan), hanya-baca; API `GET /v1/me/analysis-results` dan `/v1/me/analysis-files/:id` terikat ke token pasien. Syarat tampil: kontak CRM pasien tertaut (email sama) dan staf sudah mengisi hasil
+- [x] Tahap 3 lanjutan: tombol "Bagikan ke pasien" / "Tarik kembali" per kunjungan di Ruang konsul (migrasi 0004); hasil baru terlihat pasien setelah dibagikan, tercatat siapa dan kapan
 - [ ] Logo masing-masing klinik tampil di console & tampilan hasil analisa, berdampingan dengan "program by AEVIA"
 - [ ] Hapus pendaftaran uji "Uji Sistem AEVIA" (Cibadak) bersama akun uji sebelum go-live
 - [ ] Nomor WhatsApp, alamat lengkap, jam buka tiap cabang — tombol "Chat cabang" muncul setelah WA diisi
@@ -90,15 +92,14 @@ Status: MVP 12/12 fase selesai; produksi berdiri (Supabase "Aevia konsult" + Ver
 - [ ] Cetak QR per cabang untuk meja resepsionis
 - [ ] (Lanjutan) kelola cabang dari console Pengaturan
 
-## J. Database Neon + hosting Cloudflare — PRD: plans/prd-ekosistem-neon.md
+## J. Hosting Cloudflare + database D1 — panduan: docs/deploy.md
 
-- [x] Keputusan 2026-12-06: **semua database di Neon**, hosting Cloudflare (mengganti keputusan D1; fondasi D1 dihapus, ada di commit 9e2aedc)
-- [x] Dokter 2026-12-06: tidak pakai Vercel & Supabase lagi (entry Vercel API + driver Supabase Storage dihapus dari kode)
-- [~] Fase 1 database AEVIA di Neon: struktur siap, Hyperdrive tersambung; data uji DrMetz (3 cabang, 3 program, 2 akun uji password) sudah ada — sisa data asli (email staf sungguhan) dan hapus akun uji sebelum go-live
-- [x] Fase 2 API ke Workers: live di aevia-api.projectcuan15.workers.dev; health, OpenAPI, query Neon, Cron teruji di produksi (uji login OTP menunggu data DrMetz)
-- [~] Fase 3 R2 + Cron Triggers: kode siap, ikut deploy Fase 2
-- [ ] Fase 4 web/console/MCP ke Workers (OpenNext)
-- [ ] Fase 5 konektor KlinikSistem & BeautyCode · Fase 6 go-live, arsipkan Supabase & Vercel lama
+- [x] Keputusan akhir: **Cloudflare Workers + D1 + R2** (menggantikan rencana Neon di `plans/prd-ekosistem-neon.md`, yang kini hanya riwayat). Supabase dan Vercel tidak dipakai lagi
+- [x] API (`aevia-api`), web, dan console berjalan sebagai Worker; berkas di R2 `aevia-files`; Cron Trigger tiap menit menggantikan Vercel Cron
+- [x] Driver Supabase Storage dan paket `@supabase/supabase-js` dihapus dari `apps/api`; hanya driver `local` (dev) dan `r2` (produksi)
+- [ ] Admin platform pertama dimasukkan manual ke `platform_admins` lewat `wrangler d1 execute` (perintahnya ada di `docs/deploy.md`, bagian 1)
+- [ ] Isi ulang data asli di D1 produksi (data Neon lama tidak ikut) dan hapus akun uji sebelum go-live
+- [ ] Konektor KlinikSistem & BeautyCode, lalu go-live
 
 ## H. Di luar cakupan MVP (roadmap)
 

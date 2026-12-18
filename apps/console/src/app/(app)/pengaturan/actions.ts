@@ -287,6 +287,14 @@ export async function saveAnalysis(_p: SettingsState, fd: FormData): Promise<Set
   return done(r, "Catatan & rekomendasi tersimpan.", "/pendaftaran");
 }
 
+/** Ruang konsul: bagikan hasil ke pasien, atau tarik kembali (unshare=1). Pasien tidak melihat hasil sebelum dibagikan. */
+export async function shareResults(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const unshare = str(fd, "unshare") === "1";
+  const r = await call(unshare ? "DELETE" : "POST", `/v1/staff/quick-registrations/${str(fd, "id")}/share`);
+  if (r.ok) revalidatePath("/pendaftaran");
+  return done(r, unshare ? "Hasil ditarik kembali; pasien tidak melihatnya lagi." : "Hasil dibagikan; pasien bisa melihatnya di web pasien.", "/konsul");
+}
+
 /** Ruang konsul: tambah satu tautan laporan (bisa banyak per pasien). */
 export async function addQuickLink(input: { id: string; label: string; url: string }): Promise<{ error?: string; problems?: string[] }> {
   const r = await call("POST", `/v1/staff/quick-registrations/${encodeURIComponent(input.id)}/links`, { url: input.url.trim(), ...(input.label.trim() ? { label: input.label.trim() } : {}) });

@@ -2,7 +2,7 @@
 
 **Guidance for Better Aging.** AEVIA adalah platform pendampingan healthy aging untuk klinik: pasien menjalani assessment bersama asisten AI (Sovia), menyiapkan konsultasi, menerima rencana pendampingan yang ditandatangani profesional, lalu memantau progres lewat check-in. Prinsipnya: **AI guides. Professionals decide.** AI tidak mendiagnosis, tidak meresepkan, dan tidak pernah menulis catatan klinis, resep, atau rencana.
 
-Satu platform, banyak klinik (multi-tenant): setiap klinik punya halaman sendiri (`/c/:slug`), merek (co-brand atau white-label), asisten bernama sendiri, program, dan staf. Isolasi data memakai Postgres Row-Level Security.
+Satu platform, banyak klinik (multi-tenant): setiap klinik punya halaman sendiri (`/c/:slug`), merek (co-brand atau white-label), asisten bernama sendiri, program, dan staf. Isolasi data memakai penjaga `clinic_id` di lapisan data (Cloudflare D1 tidak punya RLS).
 
 ## Isi repo
 
@@ -13,7 +13,7 @@ Satu platform, banyak klinik (multi-tenant): setiap klinik punya halaman sendiri
 | `apps/api` | REST API (Fastify + Zod), OpenAPI 3.1 di `/v1/openapi.json`, docs di `/docs`, webhook dispatcher |
 | `apps/mcp` | Server MCP (stdio + Streamable HTTP) untuk asisten AI: 6 tool terbatas, lewat REST integrasi |
 | `packages/core` | Domain murni: assessment, guardrail, prompt LLM, skema Zod, kontras warna |
-| `packages/db` | Drizzle + migrasi SQL (PGlite dev/test, Postgres produksi), RLS, seed |
+| `packages/db` | Drizzle + migrasi SQL untuk Cloudflare D1 (SQLite; Miniflare di dev/test), penjaga tenant, seed |
 | `packages/ui` | Token desain, Tailwind, font self-hosted |
 | `docs/` | `integrasi/` (API publik, webhook, MCP, KlinikSistem, BeautyCode), `deploy.md`, `brand/` |
 | `plans/` | PRD, rencana fase, keputusan desain |
@@ -24,13 +24,13 @@ Prasyarat: Node 22, pnpm 10.
 
 ```bash
 pnpm install
-pnpm db:seed        # database lokal (PGlite di .data/pglite) + klinik demo
+pnpm db:seed        # database lokal (D1 via Miniflare di .data/d1) + klinik demo
 pnpm dev            # web :3000, console :3001, api :4000
 ```
 
-Salin `.env.example` ke `.env` bila perlu mengubah pengaturan; semua opsional untuk dev. Tanpa `DATABASE_URL`, API memakai PGlite lokal dan kode OTP **tampil di log API** (`[OTP] … kode=123456`).
+Salin `.env.example` ke `.env` bila perlu mengubah pengaturan; semua opsional untuk dev. API memakai D1 lokal dan kode OTP **tampil di log API** (`[OTP] … kode=123456`).
 
-Untuk Postgres sungguhan: isi `DATABASE_URL` lalu `pnpm db:migrate` (lihat [docs/deploy.md](docs/deploy.md)).
+Produksi berjalan di Cloudflare Workers + D1 + R2 (lihat [docs/deploy.md](docs/deploy.md)).
 
 ### Akun demo (hasil `db:seed`)
 
@@ -55,10 +55,9 @@ Login memakai OTP 6 angka; ambil kodenya dari log API.
 
 ```bash
 pnpm typecheck          # semua paket
-pnpm test               # core, db, api, mcp (Vitest, PGlite in-memory)
+pnpm test               # core, db, api, mcp (Vitest, D1 Miniflare)
 pnpm build              # web + console (Next) dan paket lain
 pnpm smoke              # build produksi + start web/console/API, pemeriksaan HTML/API end-to-end
-AEVIA_TEST_PG_URL=postgres://owner:pw@localhost:5432/postgres pnpm test   # sama, terhadap Postgres sungguhan
 ```
 
 ## Sovia: skrip dan mode LLM
@@ -72,7 +71,7 @@ Default Sovia memakai skrip deterministik. Admin klinik dapat menyalakan mode LL
 - KlinikSistem: [docs/integrasi/kliniksistem.md](docs/integrasi/kliniksistem.md)
 - BeautyCode: [docs/integrasi/beautycode.md](docs/integrasi/beautycode.md)
 - MCP (Claude Desktop / Claude Code): [docs/integrasi/mcp.md](docs/integrasi/mcp.md)
-- Deploy Supabase + Vercel: [docs/deploy.md](docs/deploy.md)
+- Deploy Cloudflare Workers + D1 + R2: [docs/deploy.md](docs/deploy.md)
 
 ## Prinsip yang dijaga kode
 

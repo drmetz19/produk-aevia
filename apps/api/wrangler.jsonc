@@ -1,5 +1,5 @@
 {
-  // API Aevia di Cloudflare Workers + D1 + R2 (lihat docs/deploy-cloudflare.md). D1 "aevia" (APAC) dan R2 "aevia-files" sudah dibuat 6 Des 2026, skema 0001 sudah terpasang.
+  // API Aevia di Cloudflare Workers + D1 + R2 (lihat docs/deploy.md). D1 "aevia" (APAC) dan R2 "aevia-files" sudah dibuat 6 Des 2026, skema 0001 sudah terpasang.
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "aevia-api",
   "main": "src/worker/index.ts",

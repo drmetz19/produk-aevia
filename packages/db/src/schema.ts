@@ -1,5 +1,5 @@
 /**
- * Skema Cloudflare D1 (SQLite). Nama tabel/kolom sama dengan skema Postgres lama.
+ * Skema Cloudflare D1 (SQLite). Nama tabel/kolom mengikuti migrasi di migrations-d1.
  * - id uuid → text, diisi crypto.randomUUID() oleh aplikasi
  * - timestamptz → integer milidetik (Date di aplikasi)
  * - jsonb & text[] → text JSON
@@ -541,6 +541,9 @@ export const quickRegistrations = sqliteTable("quick_registrations", {
   recommendations: text("recommendations", { mode: "json" }).$type<string[]>().notNull().$defaultFn(() => []),
   source: text("source", { enum: ["form", "qr", "staff", "simulation"] }).notNull().default("form"),
   utm: text("utm", { mode: "json" }).$type<Record<string, string>>().notNull().$defaultFn(() => ({})),
+  /** Kapan dan oleh siapa dokter membagikan hasil ke pasien. NULL = belum dibagikan (pasien tidak melihat apa pun). */
+  sharedAt: integer("shared_at", { mode: "timestamp_ms" }),
+  sharedBy: text("shared_by").references(() => staff.id),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
@@ -569,6 +572,8 @@ export const quickRegistrationFiles = sqliteTable("quick_registration_files", {
   bytes: integer("bytes").notNull(),
   caption: text("caption"),
   annotations: text("annotations", { mode: "json" }).$type<unknown[]>().notNull().$defaultFn(() => []),
+  /** Kapan berkas ini dibagikan ke pasien. NULL = belum: berkas baru (unggahan staf atau tautan QR) tertutup sampai dokter membagikan lagi. */
+  sharedAt: integer("shared_at", { mode: "timestamp_ms" }),
   createdBy: text("created_by").references(() => staff.id),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
