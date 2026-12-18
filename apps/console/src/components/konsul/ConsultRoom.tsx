@@ -7,6 +7,7 @@ import { CalendarDays, Camera, Check, Columns2, ExternalLink, FileText, Image as
 import { MAX_QUICK_FILES, MAX_QUICK_LINKS, QUICK_SERVICE_LABELS, SEVERITY_LABEL, type Annotation, type QuickFile, type StaffQuickRegistration } from "@aevia/core";
 import { ActionForm, Submit } from "@/components/Ui";
 import { addQuickLink, saveAnalysis, saveQuickLinks, setConsultDone, shareResults } from "@/app/(app)/pengaturan/actions";
+import { AccountLink } from "@/components/konsul/AccountLink";
 import { AnalysisViewer } from "@/components/analisa/AnalysisViewer";
 import { AnalysisUploader } from "@/components/analisa/AnalysisUploader";
 import { readQrLink } from "@/components/analisa/qr";
@@ -403,6 +404,7 @@ export function ConsultRoom({ r, visits, templates, time, doctor }: { r: StaffQu
                 <Submit className="rounded-[12px] bg-navy px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-deep disabled:opacity-60">Simpan catatan &amp; rekomendasi</Submit>
               </>
             </ActionForm>
+            <AccountLink r={r} />
             <div className={`mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border p-4 ${r.shared_at ? "border-[var(--status-success)]/40 bg-[var(--status-success-bg)]" : "border-sand bg-ivory"}`}>
               <p className="min-w-0 flex-1 text-[13px] text-navy" role="status">
                 {r.shared_at ? (
@@ -419,7 +421,7 @@ export function ConsultRoom({ r, visits, templates, time, doctor }: { r: StaffQu
                   {r.patient_account ? (
                     <>Penerima: akun pasien <strong>{r.patient_account.name || "(tanpa nama)"}</strong> ({r.patient_account.email}).</>
                   ) : (
-                    <><strong>Belum tertaut akun pasien.</strong> Pasien belum bisa melihat hasil ini sampai ia masuk ke akunnya dan mendaftar lewat akun itu.</>
+                    <><strong>Belum tertaut akun pasien.</strong> Pasien belum bisa melihat hasil ini sampai kunjungan ditautkan ke akunnya (kotak "Akun pasien" di atas).</>
                   )}
                 </span>
               </p>

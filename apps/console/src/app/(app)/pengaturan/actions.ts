@@ -342,3 +342,20 @@ export async function createUploadLink(id: string): Promise<{ token?: string; ex
   if (!r.ok) return { error: r.error };
   return { token: String(r.data.token), expires_at: String(r.data.expires_at) };
 }
+
+/** Ruang konsul: cari akun pasien klinik ini lewat email, untuk menautkan kunjungan. */
+export async function searchPatientAccounts(q: string): Promise<{ items: { id: string; name: string; email: string }[]; error?: string }> {
+  const r = await call("GET", `/v1/staff/patient-accounts?q=${encodeURIComponent(q.trim())}`);
+  if (!r.ok) return { items: [], error: r.problems?.[0] ?? r.error };
+  return { items: (r.data.items as { id: string; name: string; email: string }[]) ?? [] };
+}
+
+/** Ruang konsul: tautkan kunjungan ke akun pasien (tidak membagikan hasil) atau lepas tautannya (patientId kosong). */
+export async function setQuickAccount(input: { id: string; patientId: string | null }): Promise<{ error?: string }> {
+  const id = encodeURIComponent(input.id);
+  const r = input.patientId ? await call("PUT", `/v1/staff/quick-registrations/${id}/account`, { patient_id: input.patientId }) : await call("DELETE", `/v1/staff/quick-registrations/${id}/account`);
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/konsul");
+  revalidatePath("/pendaftaran");
+  return {};
+}

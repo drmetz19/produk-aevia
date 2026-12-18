@@ -498,6 +498,87 @@ export async function setQuickShared(c: StaffCtx, id: string, share: boolean) {
   });
 }
 
+// ---- Staf menautkan kunjungan ke akun pasien ----
+const ACCOUNT_NOT_FOUND = () => new AuthError(404, "patient_not_found", "Akun pasien ini belum ditemukan di klinik Anda.");
+
+/** Cari akun pasien klinik ini lewat email (sebagian). Hanya klinik staf yang mencari. */
+export async function searchPatientAccounts(c: StaffCtx, q: string) {
+  const esc = q.toLowerCase().replace(/[\\%_]/g, (m) => "\\" + m);
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const rows = await tx
+      .select({ id: patients.id, name: patients.name, email: patients.email })
+      .from(patients)
+      .where(and(eq(patients.clinicId, c.clinicId), sql`lower(${patients.email}) like ${"%" + esc + "%"} escape '\\'`))
+      .orderBy(asc(patients.email))
+      .limit(8);
+    return { items: rows.map((r) => ({ id: r.id, name: r.name ?? "", email: r.email })) };
+  });
+}
+
+/** Tampilan staf lengkap satu kunjungan (dipakai setelah tautan berubah). */
+async function loadStaffView(tx: Tx, clinicId: string, id: string) {
+  const [row] = await tx.select().from(quickRegistrations).where(and(eq(quickRegistrations.clinicId, clinicId), eq(quickRegistrations.id, id)));
+  if (!row) throw REG_NOT_FOUND();
+  const [b] = await tx.select({ slug: clinicBranches.slug, name: clinicBranches.name }).from(clinicBranches).where(and(eq(clinicBranches.clinicId, clinicId), eq(clinicBranches.id, row.branchId)));
+  const files = await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, clinicId), eq(quickRegistrationFiles.registrationId, id))).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id));
+  const out = (await decorate(tx, clinicId, [view(row, b!, files)]))[0]!;
+  if (row.sharedBy) {
+    const [s] = await tx.select({ name: staff.name }).from(staff).where(and(eq(staff.clinicId, clinicId), eq(staff.id, row.sharedBy)));
+    out.shared_by_name = s?.name ?? null;
+  }
+  return out;
+}
+
+/** Ubah tautan = ubah siapa penerima: tutup lagi hasil yang sudah dibagikan (bagikan tetap langkah terpisah). */
+/**
+ * Ganti kontak kunjungan, tutup hasil, dan tulis audit dalam SATU batch D1 (semua berhasil atau semua gagal).
+ * UPDATE membandingkan contact_id dengan yang dibaca tadi; bila berubah di antaranya (permintaan serentak) → 409 dan audit dibatalkan.
+ */
+async function swapContact(tx: Tx, c: StaffCtx, reg: Reg, newContactId: string | null, action: string, before: unknown, after: unknown) {
+  const same = reg.contactId ? eq(quickRegistrations.contactId, reg.contactId) : isNull(quickRegistrations.contactId);
+  // Audit bersyarat (INSERT…SELECT): hanya tertulis bila kunjungan MASIH berkontak seperti yang dibaca; audit_logs append-only
+  // jadi tidak bisa dibatalkan setelahnya. Syarat yang sama dipakai UPDATE di batch yang sama.
+  const stillSame = reg.contactId ? sql`contact_id = ${reg.contactId}` : sql`contact_id IS NULL`;
+  const [, upd] = await tx.batch([
+    tx.insert(auditLogs).select(sql`SELECT ${randomUUID()}, ${c.clinicId}, 'staff', ${c.staffId}, 'quick_registration', ${reg.id}, ${action}, ${JSON.stringify(before)}, ${JSON.stringify(after)}, ${c.now.getTime()} WHERE EXISTS (SELECT 1 FROM quick_registrations WHERE clinic_id = ${c.clinicId} AND id = ${reg.id} AND ${stillSame})`),
+    tx.update(quickRegistrations).set({ contactId: newContactId, sharedAt: null, sharedBy: null, updatedAt: c.now }).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, reg.id), same)).returning({ id: quickRegistrations.id }),
+    tx.update(quickRegistrationFiles).set({ sharedAt: null }).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, reg.id))),
+  ]);
+  if (!upd.length) throw new AuthError(409, "link_conflict", "Tautan kunjungan ini baru saja diubah oleh staf lain. Muat ulang lalu coba lagi.");
+}
+
+export async function linkQuickAccount(c: StaffCtx, id: string, patientId: string) {
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const [reg] = await tx.select().from(quickRegistrations).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id)));
+    if (!reg) throw REG_NOT_FOUND();
+    const [p] = await tx.select({ id: patients.id }).from(patients).where(and(eq(patients.clinicId, c.clinicId), eq(patients.id, patientId)));
+    if (!p) throw ACCOUNT_NOT_FOUND();
+    if (reg.contactId) {
+      const [cur] = await tx.select({ patientId: contacts.patientId }).from(contacts).where(and(eq(contacts.clinicId, c.clinicId), eq(contacts.id, reg.contactId)));
+      if (cur?.patientId === patientId) return loadStaffView(tx, c.clinicId, id); // sudah tertaut ke akun ini
+      if (cur?.patientId) throw new AuthError(409, "account_already_linked", "Kunjungan ini sudah tertaut ke akun pasien lain. Lepas tautan lama dulu bila memang perlu dipindahkan.");
+    }
+    const contactId = await contactForPatient(tx, c.clinicId, patientId, c.now, "staff_link", true);
+    if (!contactId) throw ACCOUNT_NOT_FOUND();
+    await swapContact(tx, c, reg, contactId, "quick_registration.link_account", { contact_id: reg.contactId, shared: reg.sharedAt !== null }, { contact_id: contactId, patient_id: patientId, shared: false });
+    return loadStaffView(tx, c.clinicId, id);
+  });
+}
+
+export async function unlinkQuickAccount(c: StaffCtx, id: string) {
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const [reg] = await tx.select().from(quickRegistrations).where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.id, id)));
+    if (!reg) throw REG_NOT_FOUND();
+    const [cur] = reg.contactId ? await tx.select({ patientId: contacts.patientId }).from(contacts).where(and(eq(contacts.clinicId, c.clinicId), eq(contacts.id, reg.contactId))) : [];
+    if (!cur?.patientId) return loadStaffView(tx, c.clinicId, id); // memang tidak tertaut ke akun
+    const [b] = await tx.select().from(clinicBranches).where(and(eq(clinicBranches.clinicId, c.clinicId), eq(clinicBranches.id, reg.branchId)));
+    // Kunjungan kembali ke kontak CRM biasa (cocok lewat nomor, aman); null bila nomornya milik kontak yang tertaut akun.
+    const contactId = await linkContact(tx, c.clinicId, b!, { name: reg.name, phone: reg.phone, source: "staff" }, c.now);
+    await swapContact(tx, c, reg, contactId, "quick_registration.unlink_account", { contact_id: reg.contactId, patient_id: cur.patientId, shared: reg.sharedAt !== null }, { contact_id: contactId, shared: false });
+    return loadStaffView(tx, c.clinicId, id);
+  });
+}
+
 // ---- Pasien melihat hasil analisanya sendiri (hanya-baca) ----
 type PatientCtx = { db: Db; clinicId: string; patientId: string };
 const ANALYSIS_NOT_FOUND = () => new AuthError(404, "file_not_found", "Berkas ini belum ditemukan.");

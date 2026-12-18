@@ -235,3 +235,8 @@ export const patientAnalysisSchema = z.object({
 });
 export type PatientAnalysis = z.infer<typeof patientAnalysisSchema>;
 export const patientAnalysisListSchema = z.object({ results: z.array(patientAnalysisSchema) });
+
+/** Staf menautkan kunjungan ke akun pasien klinik yang sama (mencari lewat email akun). */
+export const patientAccountSearchQuerySchema = z.object({ q: z.string().trim().min(3, "Ketik minimal 3 huruf email.").max(120) });
+export const patientAccountListSchema = z.object({ items: z.array(z.object({ id: z.uuid(), name: z.string(), email: z.string() })) });
+export const quickAccountLinkSchema = z.object({ patient_id: z.uuid() });
