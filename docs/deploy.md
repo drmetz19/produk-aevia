@@ -143,6 +143,18 @@ Web/console: `pnpm build:cf` lalu `npx wrangler dev --var API_URL:http://localho
 1. **Sebelum merge**: dari `apps/api` jalankan `npx wrangler d1 migrations list aevia --remote` (hanya membaca) dan pastikan `0001_base.sql` dan `0002_branches_quick_form.sql` tercatat terpasang. Merge ke main menjalankan migrasi `0003` (indeks, `IF NOT EXISTS`) di D1 produksi lewat workflow deploy.
 2. **Segera setelah merge**: isi `CLIENT_IP_SECRET` dengan nilai yang sama di tiga Worker (lihat bagian di bawah). Tanpa itu pembatas IP dilonggarkan, dan semua pengunjung web berbagi satu jatah per alamat keluar Worker (hanya pagar per nomor yang efektif).
 
+## Audit tautan kontak sebelum membagikan hasil apa pun (wajib, hanya baca)
+
+Hotfix tautan kontak (PR #14) baru tayang setelah PR #6 berjalan sejak 18 Des 2026 15.24 WIB. Selama itu form publik bisa menaruh email penyerang pada kontak orang lain, lalu mengadopsinya saat login. **Sebelum dokter membagikan hasil apa pun di produksi** (PR gerbang bagikan), pemilik harus memeriksa kontak yang tertaut akun sejak waktu itu. Query ini hanya membaca (dari `apps/api`):
+
+```
+npx wrangler d1 execute aevia --remote --command "SELECT c.id AS kontak, c.name, c.phone AS hp_kontak, c.email AS email_kontak, p.name AS akun, p.email AS email_akun, datetime(c.updated_at/1000,'unixepoch') AS diubah_utc, (SELECT count(*) FROM quick_registrations q WHERE q.clinic_id=c.clinic_id AND q.contact_id=c.id) AS kunjungan, (SELECT count(*) FROM quick_registrations q WHERE q.clinic_id=c.clinic_id AND q.contact_id=c.id AND q.phone<>c.phone) AS kunjungan_beda_hp FROM contacts c JOIN patients p ON p.id=c.patient_id AND p.clinic_id=c.clinic_id WHERE c.patient_id IS NOT NULL AND c.updated_at >= 1797582240000 ORDER BY c.updated_at DESC"
+```
+
+Tandai baris yang `kunjungan` > 0 atau `kunjungan_beda_hp` > 0 dan pastikan akun (`email_akun`) memang orang yang punya kunjungan itu (cocokkan dengan klinik). Yang meragukan: lepas tautannya (lewat layar "Tautkan ke akun" di Ruang konsul bila sudah ada, atau minta bantuan pengembang) sebelum membagikan hasil.
+
+Catatan perilaku: setelah hasil dibagikan, suntingan catatan/rekomendasi berikutnya langsung terlihat pasien (keputusan pemilik); hanya berkas baru yang tertutup sampai dibagikan lagi.
+
 ## Pembatas laju Form Cepat (CLIENT_IP_SECRET)
 
 Form Cepat dan tautan unggah QR bersifat publik, jadi dibatasi per pengunjung. Web dan console memanggil API dari Worker ke Worker, sehingga bagi API semua pengunjung tiba dari alamat keluar yang sama. Agar tiap pengunjung punya jatah sendiri, web dan console meneruskan IP pengunjung lewat header `x-aevia-client-ip` bersama `x-aevia-client-ip-secret`, dan API hanya memercayainya bila rahasia itu sama dengan env `CLIENT_IP_SECRET`.
