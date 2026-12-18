@@ -148,6 +148,8 @@ export const staffContactCreatedSchema = z.object({ contact: staffContactSchema 
 export const staffContactListQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
+  /** "1" = sembunyikan kontak kosong (tanpa nama, telepon, maupun intake), mis. yang terbentuk otomatis saat pasien login OTP. */
+  terisi: z.enum(["1"]).optional(),
 });
 export const staffStageBodySchema = z
   .object({ stage: z.enum(["contacted", "lost", "new"]), lost_reason: z.string().trim().min(2).max(500).optional() })

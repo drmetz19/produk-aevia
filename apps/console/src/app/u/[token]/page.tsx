@@ -4,7 +4,7 @@ import { AeviaMark, PoweredByAevia } from "@aevia/ui/logo";
 import { API_URL } from "@/lib/api";
 import { PhoneUploader } from "./PhoneUploader";
 
-export const metadata: Metadata = { title: "Unggah hasil analisa — AEVIA", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: { absolute: "Unggah hasil analisa — AEVIA" }, robots: { index: false, follow: false } };
 
 /** Halaman publik dari QR: unggah foto hasil analisa ke satu pendaftaran tanpa login. */
 export default async function UnggahDariHp({ params }: { params: Promise<{ token: string }> }) {

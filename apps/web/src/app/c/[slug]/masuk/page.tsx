@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { PageIntro } from "@/components/PageIntro";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -7,6 +8,12 @@ import { brandStyle, fetchClinic } from "@/lib/api";
 import { LoginForm } from "./LoginForm";
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ sesi?: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const clinic = await fetchClinic(slug);
+  return { title: clinic ? `Masuk — ${clinic.name}` : "Klinik tidak ditemukan" };
+}
 
 export default async function Masuk({ params, searchParams }: Props) {
   const { slug } = await params;

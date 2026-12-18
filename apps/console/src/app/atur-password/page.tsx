@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthShell, authLink } from "@/components/AuthShell";
 import { SetPasswordForm } from "./SetPasswordForm";
 
-export const metadata: Metadata = { title: "Buat password — AEVIA Console", referrer: "no-referrer" };
+export const metadata: Metadata = { title: "Buat password", referrer: "no-referrer" };
 
 export default async function AturPassword({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   const { token } = await searchParams;

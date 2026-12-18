@@ -10,7 +10,6 @@ export const metadata = { title: "Ruang konsul" };
 export const dynamic = "force-dynamic";
 
 const FRESH_MS = 30 * 60_000;
-const time = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 
 function Detail({ c }: { c: StaffContact }) {
   const lines = c.intake ? intakeLines(c.intake) : [];
@@ -25,7 +24,7 @@ function Detail({ c }: { c: StaffContact }) {
               <Phone aria-hidden="true" size={16} strokeWidth={1.75} /> +{c.phone}
             </span>
           )}
-          <span>Dicatat {fmtDate(c.created_at)}, {time(c.created_at)}{c.intake?.recorded_by ? ` oleh ${c.intake.recorded_by}` : ""}</span>
+          <span>Dicatat {fmtDate(c.created_at)}{c.intake?.recorded_by ? ` oleh ${c.intake.recorded_by}` : ""}</span>
         </p>
       </div>
       {lines.length > 0 ? (
@@ -58,7 +57,7 @@ function Detail({ c }: { c: StaffContact }) {
 export default async function RuangKonsul({ searchParams }: { searchParams: Promise<{ pasien?: string }> }) {
   await requireStaff(["professional", "clinic_admin"]);
   const { pasien } = await searchParams;
-  const res = await staffFetch("/v1/staff/contacts?limit=30");
+  const res = await staffFetch("/v1/staff/contacts?limit=30&terisi=1");
   const { contacts } = res.ok ? staffContactListSchema.parse(await res.json()) : { contacts: [] };
   const active = contacts.find((c) => c.id === pasien) ?? contacts[0];
   const now = Date.now();
@@ -89,7 +88,7 @@ export default async function RuangKonsul({ searchParams }: { searchParams: Prom
                         {fresh && <span className="shrink-0 rounded-pill border border-current/25 bg-[var(--status-warning-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--status-warning)]">Baru</span>}
                       </span>
                       <span className="mt-0.5 block text-[13px] text-slate">
-                        {fmtDate(c.created_at)}, {time(c.created_at)}{n ? ` · ${n} link` : ""}
+                        {fmtDate(c.created_at)}{n ? ` · ${n} link` : ""}
                       </span>
                     </Link>
                   </li>

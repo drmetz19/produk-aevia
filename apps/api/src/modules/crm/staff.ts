@@ -1,4 +1,4 @@
-import { and, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, like, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { LEAD_STAGE_INFO, contactIntakeSchema, sourceLabel, type NewPatientIntake, type StaffContact, type staffContactListQuerySchema, type staffStageBodySchema } from "@aevia/core";
 import { auditLogs, contactStageHistory, contacts, events, staff, type Db } from "@aevia/db";
@@ -93,12 +93,14 @@ const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
 export async function listRecent(c: StaffCtx, q: z.infer<typeof staffContactListQuerySchema>) {
   return c.db.withTenant(c.clinicId, async (tx) => {
     let where;
+    // Kontak yang terbentuk otomatis saat pasien login OTP belum punya nama/telepon/intake: tidak ada yang bisa dilihat dokter.
+    const terisi = q.terisi ? or(isNotNull(contacts.name), isNotNull(contacts.phone), isNotNull(contacts.intake)) : undefined;
     if (q.q && q.q.length >= 2) {
       const digits = q.q.replace(/\D/g, "").replace(/^0/, "");
       // LIKE di SQLite tidak membedakan huruf besar/kecil untuk huruf latin.
       where = or(sql`${contacts.name} like ${`%${likeEscape(q.q)}%`} escape '\\'`, digits.length >= 4 ? like(contacts.phone, `%${digits}%`) : undefined);
     }
-    const rows = await tx.select().from(contacts).where(and(eq(contacts.clinicId, c.clinicId), where)).orderBy(desc(contacts.createdAt), desc(contacts.id)).limit(q.limit);
+    const rows = await tx.select().from(contacts).where(and(eq(contacts.clinicId, c.clinicId), where, terisi)).orderBy(desc(contacts.createdAt), desc(contacts.id)).limit(q.limit);
     return { contacts: rows.map(staffView) };
   });
 }

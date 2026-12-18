@@ -115,6 +115,19 @@ describe("Simple form pasien baru (staf console)", () => {
     expect((await call("GET", `/v1/staff/contacts/${contactId}`, adminB)).statusCode).toBe(404);
   });
 
+  it("terisi=1 menyembunyikan kontak kosong dari login OTP pasien, tanpa menghapusnya", async () => {
+    const email = "login-saja@contoh.test";
+    await patient("drmetz", email);
+    const [shell] = await rows<{ id: string }>(sql`select id from contacts where email = ${email}`);
+    expect(shell).toBeDefined();
+    const all = (await call("GET", "/v1/staff/contacts?limit=100", adminA)).json().contacts;
+    expect(all.find((c: { id: string }) => c.id === shell!.id)?.name).toBeNull();
+    const filtered = (await call("GET", "/v1/staff/contacts?limit=100&terisi=1", adminA)).json().contacts;
+    expect(filtered.find((c: { id: string }) => c.id === shell!.id)).toBeUndefined();
+    expect(filtered.length).toBeGreaterThan(0);
+    expect(filtered.every((c: { name: string | null; phone: string | null; intake: unknown }) => c.name || c.phone || c.intake)).toBe(true);
+  });
+
   it("pasien & tanpa token ditolak", async () => {
     const p = await patient("drmetz", "pasien-lain@contoh.test");
     expect((await call("GET", "/v1/staff/contacts", p.token)).statusCode).toBe(403);
