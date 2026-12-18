@@ -19,6 +19,7 @@ import {
   quickRegistrationReceiptSchema,
   quickRegistrationUpdateSchema,
   staffQuickRegistrationListSchema,
+  patientAnalysisListSchema,
   staffQuickRegistrationSchema,
 } from "@aevia/core";
 import { requireRole } from "../auth/guard";
@@ -148,6 +149,30 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
     "/v1/staff/recommendation-templates",
     { schema: { tags: ["cabang"], summary: "Atur template rekomendasi (admin klinik).", body: recommendationTemplatesSchema, response: { 200: recommendationTemplatesViewSchema } }, preHandler: requireRole(ctx.secret, ctx.now, "clinic_admin") },
     async (req) => svc.saveRecommendationTemplates(sc(req), req.body.items),
+  );
+  // Pasien: hasil analisa miliknya sendiri, hanya-baca. clinic_id dan patient_id selalu dari token, bukan dari permintaan.
+  const patientGuard = requireRole(ctx.secret, ctx.now, "patient");
+  const pc = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({ db: ctx.db, clinicId: req.principal!.clinic_id!, patientId: req.principal!.sub });
+  app.get(
+    "/v1/me/analysis-results",
+    { schema: { tags: ["cabang"], summary: "Hasil analisa kulit milik pasien yang login (foto, catatan, rekomendasi dokter). Hanya-baca.", response: { 200: patientAnalysisListSchema } }, preHandler: patientGuard },
+    async (req, reply) => {
+      reply.header("cache-control", "private, no-store");
+      return { results: await svc.listPatientAnalyses(pc(req)) };
+    },
+  );
+  app.get(
+    "/v1/me/analysis-files/:fileId",
+    { schema: { tags: ["cabang"], summary: "Buka satu foto/berkas hasil analisa milik pasien yang login; berkas orang lain → 404.", params: fileParam }, preHandler: patientGuard },
+    async (req, reply) => {
+      const f = await svc.readPatientAnalysisFile({ ...pc(req), storage }, req.params.fileId);
+      return reply
+        .header("content-type", f.contentType)
+        .header("cache-control", "private, no-store")
+        .header("x-content-type-options", "nosniff")
+        .header("content-disposition", "inline")
+        .send(Buffer.from(f.data));
+    },
   );
   app.delete(
     "/v1/staff/quick-registration-files/:fileId",

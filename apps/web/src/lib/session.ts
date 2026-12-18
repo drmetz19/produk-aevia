@@ -99,6 +99,16 @@ export async function getProgress(slug: string): Promise<Progress> {
   return progressSchema.parse(await res.json());
 }
 
+import { patientAnalysisListSchema, type PatientAnalysis } from "@aevia/core";
+
+/** Hasil analisa kulit milik pasien yang login (hanya-baca). */
+export async function getAnalysisResults(slug: string): Promise<PatientAnalysis[]> {
+  const res = await apiAuthed(slug, "/v1/me/analysis-results");
+  if (!res || res.status === 401 || res.status === 403) redirect(sessionEndedUrl(slug));
+  if (!res.ok) throw new Error(`API hasil analisa gagal (${res.status})`);
+  return patientAnalysisListSchema.parse(await res.json()).results;
+}
+
 export async function getReminders(slug: string) {
   const res = await apiAuthed(slug, "/v1/reminders");
   if (!res || !res.ok) return [];

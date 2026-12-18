@@ -21,6 +21,7 @@ import {
   type PublicBranch,
   type QuickRegistrationInput,
   type StaffQuickRegistration,
+  type PatientAnalysis,
   type quickRegistrationListQuerySchema,
   type quickFileUpdateSchema,
   type quickRegistrationUpdateSchema,
@@ -421,4 +422,70 @@ export async function uploadViaLink(db: Db, secret: Uint8Array, storage: Storage
   await attachQuickFile({ db, clinicId: l.clinicId, staffId: l.createdBy, now, storage }, l.registrationId, data);
   const [n] = await db.withTenant(l.clinicId, (tx) => tx.select({ n: sql<number>`count(*)` }).from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, l.clinicId), eq(quickRegistrationFiles.registrationId, l.registrationId))));
   return { files_count: n?.n ?? 0, max_files: MAX_QUICK_FILES };
+}
+
+// ---- Pasien melihat hasil analisanya sendiri (hanya-baca) ----
+type PatientCtx = { db: Db; clinicId: string; patientId: string };
+const ANALYSIS_NOT_FOUND = () => new AuthError(404, "file_not_found", "Berkas ini belum ditemukan.");
+
+/**
+ * Kontak CRM milik pasien ini di klinik ini. Satu-satunya jembatan pasien → pendaftaran Form Cepat adalah
+ * contacts.patient_id (ditautkan lewat email yang sama); tanpa tautan itu pasien tidak melihat apa pun.
+ */
+async function patientContactId(tx: Tx, c: PatientCtx): Promise<string | null> {
+  const [ct] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.clinicId, c.clinicId), eq(contacts.patientId, c.patientId)));
+  return ct?.id ?? null;
+}
+
+/**
+ * Hasil analisa pasien, terbaru dulu. Hanya kunjungan yang (a) milik kontak pasien ini di kliniknya,
+ * (b) tidak dibatalkan, dan (c) sudah berisi hasil yang dicatat staf (foto, catatan, rekomendasi, atau tautan laporan).
+ * Pendaftaran publik kosong tidak muncul, jadi orang lain tak bisa menyelipkan isi lewat form dengan nomor/email pasien.
+ */
+export async function listPatientAnalyses(c: PatientCtx): Promise<PatientAnalysis[]> {
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const contactId = await patientContactId(tx, c);
+    if (!contactId) return [];
+    const rows = await tx
+      .select({ r: quickRegistrations, branchName: clinicBranches.name })
+      .from(quickRegistrations)
+      .innerJoin(clinicBranches, eq(clinicBranches.id, quickRegistrations.branchId))
+      .where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.contactId, contactId)))
+      .orderBy(desc(quickRegistrations.createdAt), desc(quickRegistrations.id))
+      .limit(100);
+    const ids = rows.map((x) => x.r.id);
+    const files = ids.length
+      ? await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), inArray(quickRegistrationFiles.registrationId, ids))).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id))
+      : [];
+    return rows
+      .filter((x) => x.r.status !== "cancelled")
+      .map((x) => ({
+        id: x.r.id,
+        ticket: quickTicket(x.r.id),
+        branch_name: x.branchName,
+        created_at: x.r.createdAt.toISOString(),
+        analysis_note: x.r.analysisNote,
+        recommendations: x.r.recommendations,
+        links: x.r.links ?? [],
+        files: files.filter((f) => f.registrationId === x.r.id).map(fileView),
+      }))
+      .filter((x) => x.files.length > 0 || x.analysis_note || x.recommendations.length > 0 || x.links.length > 0);
+  });
+}
+
+/** Isi satu berkas hasil analisa, hanya bila berkas itu milik kunjungan pasien ini. Selain itu 404 (tidak membedakan "bukan milikmu" dari "tidak ada"). */
+export async function readPatientAnalysisFile(c: PatientCtx & { storage: StorageProvider }, fileId: string) {
+  const f = await c.db.withTenant(c.clinicId, async (tx) => {
+    const contactId = await patientContactId(tx, c);
+    if (!contactId) return undefined;
+    const [row] = await tx
+      .select({ f: quickRegistrationFiles, status: quickRegistrations.status })
+      .from(quickRegistrationFiles)
+      .innerJoin(quickRegistrations, eq(quickRegistrations.id, quickRegistrationFiles.registrationId))
+      .where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.id, fileId), eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.contactId, contactId)));
+    return row && row.status !== "cancelled" ? row.f : undefined;
+  });
+  const data = f ? await c.storage.read?.(f.storageKey) : null;
+  if (!f || !data) throw ANALYSIS_NOT_FOUND();
+  return { data, contentType: f.contentType };
 }

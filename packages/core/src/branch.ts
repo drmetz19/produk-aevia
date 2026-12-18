@@ -208,3 +208,23 @@ export const publicUploadInfoSchema = z.object({
 });
 export type PublicUploadInfo = z.infer<typeof publicUploadInfoSchema>;
 export const publicUploadReceiptSchema = z.object({ files_count: z.number().int(), max_files: z.number().int() });
+
+/**
+ * Hasil analisa kulit untuk PASIEN (hanya-baca): satu kunjungan Form Cepat milik pasien itu sendiri.
+ * Tidak memuat data internal (catatan staf, nomor telepon, status CRM). Berkas dibuka lewat id, tanpa kunci penyimpanan.
+ */
+export const patientAnalysisFileSchema = quickFileSchema;
+export const patientAnalysisSchema = z.object({
+  id: z.uuid(),
+  ticket: z.string(),
+  branch_name: z.string(),
+  created_at: z.string(),
+  /** Catatan dokter atas hasil analisa. */
+  analysis_note: z.string().nullable(),
+  /** Rekomendasi dokter. */
+  recommendations: z.array(z.string()),
+  links: z.array(quickLinkSchema),
+  files: z.array(patientAnalysisFileSchema),
+});
+export type PatientAnalysis = z.infer<typeof patientAnalysisSchema>;
+export const patientAnalysisListSchema = z.object({ results: z.array(patientAnalysisSchema) });
