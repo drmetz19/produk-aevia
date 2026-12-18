@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 // D1: tidak ada RLS dan tidak ada transaksi interaktif. Setiap pernyataan menyaring clinic_id (penjaga withTenant
 // menolak yang tidak), dan penulisan yang harus atomik dikirim dalam satu tx.batch([...]).
 import type { z } from "zod";
@@ -463,7 +463,20 @@ export async function listPatientAnalyses(c: PatientCtx): Promise<PatientAnalysi
       .select({ r: quickRegistrations, branchName: clinicBranches.name })
       .from(quickRegistrations)
       .innerJoin(clinicBranches, eq(clinicBranches.id, quickRegistrations.branchId))
-      .where(and(eq(quickRegistrations.clinicId, c.clinicId), eq(quickRegistrations.contactId, contactId)))
+      .where(
+        and(
+          eq(quickRegistrations.clinicId, c.clinicId),
+          eq(quickRegistrations.contactId, contactId),
+          ne(quickRegistrations.status, "cancelled"),
+          // hanya kunjungan yang sudah berisi hasil catatan staf; disaring di SQL supaya limit tidak terpotong oleh baris kosong
+          or(
+            and(isNotNull(quickRegistrations.analysisNote), ne(quickRegistrations.analysisNote, "")),
+            ne(quickRegistrations.recommendations, sql`'[]'`),
+            ne(quickRegistrations.links, sql`'[]'`),
+            exists(tx.select({ x: sql`1` }).from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), eq(quickRegistrationFiles.registrationId, quickRegistrations.id)))),
+          ),
+        ),
+      )
       .orderBy(desc(quickRegistrations.createdAt), desc(quickRegistrations.id))
       .limit(100);
     const ids = rows.map((x) => x.r.id);
@@ -471,7 +484,6 @@ export async function listPatientAnalyses(c: PatientCtx): Promise<PatientAnalysi
       ? await tx.select().from(quickRegistrationFiles).where(and(eq(quickRegistrationFiles.clinicId, c.clinicId), inArray(quickRegistrationFiles.registrationId, ids))).orderBy(asc(quickRegistrationFiles.createdAt), asc(quickRegistrationFiles.id))
       : [];
     return rows
-      .filter((x) => x.r.status !== "cancelled")
       .map((x) => ({
         id: x.r.id,
         ticket: quickTicket(x.r.id),
@@ -482,7 +494,7 @@ export async function listPatientAnalyses(c: PatientCtx): Promise<PatientAnalysi
         links: x.r.links ?? [],
         files: files.filter((f) => f.registrationId === x.r.id).map(fileView),
       }))
-      .filter((x) => x.files.length > 0 || x.analysis_note || x.recommendations.length > 0 || x.links.length > 0);
+      .filter((x) => x.files.length > 0 || x.analysis_note || x.recommendations.length > 0 || x.links.length > 0); // jaring pengaman; penyaring utama di SQL
   });
 }
 

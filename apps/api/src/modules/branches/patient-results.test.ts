@@ -54,11 +54,12 @@ describe("pasien melihat hasil analisa sendiri", () => {
     pa = await patient("drmetz", "pasien-a@contoh.test");
     pb = await patient("drmetz", "pasien-b@contoh.test");
     pc = await patient("demo-partner", "pasien-c@contoh.test");
-    // Form Cepat dengan email pasien A → tertaut ke kontak CRM pasien A (nomor baru, cocok lewat email).
+    // Pasien A mendaftar sendiri saat login → kunjungan tertaut ke kontak akunnya (email di form publik tanpa login TIDAK menautkan).
     const r = await app.inject({
       method: "POST",
       url: "/v1/clinics/drmetz/quick-registrations",
       payload: { branch: "bhayangkara", name: "Pasien A", phone: "0812 7000 0001", email: "pasien-a@contoh.test", service: "konsultasi-kulit", consent_contact: true },
+      headers: { authorization: `Bearer ${pa}` },
       remoteAddress: "9.9.9.1",
     });
     expect(r.statusCode).toBe(201);
@@ -141,5 +142,27 @@ describe("pasien melihat hasil analisa sendiri", () => {
     expect((await file(pa, fileId)).statusCode).toBe(404);
     await app.inject({ method: "PATCH", url: `/v1/staff/quick-registrations/${regId}`, headers: auth(dr), payload: { status: "done" } });
     expect((await results(pa)).json().results).toHaveLength(1);
+  });
+
+  it("pengambilalihan lewat email form publik gagal: hasil korban tidak muncul di akun penyerang (e2e)", async () => {
+    const VICTIM = "0812 7100 0001";
+    await app.inject({ method: "POST", url: "/v1/clinics/drmetz/quick-registrations", payload: { branch: "bhayangkara", name: "Penyerang", phone: VICTIM, email: "penyerang-e2e@contoh.test", service: "konsultasi-kulit", consent_contact: true }, remoteAddress: "9.9.8.1" });
+    const attacker = await patient("drmetz", "penyerang-e2e@contoh.test");
+    const intake = await app.inject({ method: "POST", url: "/v1/staff/quick-registrations", headers: auth(dr), payload: { branch: "bhayangkara", name: "Korban", phone: VICTIM, complaint: "Flek" } });
+    const rid = intake.json().id as string;
+    const up = await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${rid}/files`, headers: { ...auth(dr), "content-type": "image/png" }, payload: PNG });
+    await app.inject({ method: "PATCH", url: `/v1/staff/quick-registrations/${rid}`, headers: auth(dr), payload: { analysis_note: "RAHASIA-KORBAN" } });
+    const r = await results(attacker);
+    expect(r.json().results).toEqual([]);
+    expect(r.payload).not.toContain("RAHASIA-KORBAN");
+    expect((await file(attacker, up.json().id)).statusCode).toBe(404);
+  });
+
+  it("pasien sah yang login lalu mendaftar sendiri tetap melihat hasilnya", async () => {
+    const tok = await patient("drmetz", "sah-e2e@contoh.test");
+    const r = await app.inject({ method: "POST", url: "/v1/clinics/drmetz/quick-registrations", headers: auth(tok), payload: { branch: "cibadak", name: "Pasien Sah", phone: "0812 7100 0002", service: "konsultasi-kulit", consent_contact: true }, remoteAddress: "9.9.8.2" });
+    const rid = r.json().id as string;
+    await app.inject({ method: "PATCH", url: `/v1/staff/quick-registrations/${rid}`, headers: auth(dr), payload: { analysis_note: "Catatan untuk pasien sah" } });
+    expect((await results(tok)).json().results.map((x: { id: string }) => x.id)).toEqual([rid]);
   });
 });
