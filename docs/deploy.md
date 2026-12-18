@@ -94,7 +94,7 @@ Migrasi baru: tambah `packages/db/migrations-d1/NNNN_nama.sql`, uji lokal, lalu 
 | `ANTHROPIC_MODEL` | ✔ | | | Opsional. Default `claude-sonnet-5-5` |
 | `CLIENT_IP_SECRET` | ✔ | ✔ | ✔ | Disarankan. Rahasia SAMA di api, web, console (`wrangler secret put CLIENT_IP_SECRET` di tiap Worker; buat: `openssl rand -hex 32`). Lihat bagian "Pembatas laju Form Cepat" |
 | `API_URL` | | ✔ | ✔ | `vars` di `wrangler.jsonc`: URL Worker API |
-| `API_PUBLIC_URL` | | | ✔ | URL API yang dijangkau browser (foto di konsol) |
+| `API_PUBLIC_URL` | | ✔ | ✔ | `vars` di `wrangler.jsonc`: URL API yang dijangkau browser (foto dan logo klinik di web dan console) |
 | `PATIENT_WEB_URL` | | | ✔ | URL web pasien, untuk tautan undangan WhatsApp |
 | `PLATFORM_HOSTS` | | ✔ | | Host platform yang bukan domain klinik |
 
