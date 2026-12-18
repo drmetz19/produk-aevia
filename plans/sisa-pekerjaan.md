@@ -79,7 +79,7 @@ Status: MVP 12/12 fase selesai. Platform berjalan di **Cloudflare Workers + D1 +
 - [x] Migrasi `0022_upload_links` di Neon + Worker live (izin Dokter 2026-12-06, versi 749906c8)
 - [x] Fase 4 kode: console & web di Workers (OpenNext), lulus uji `wrangler dev`
 - [ ] Deploy `aevia-console` (console.aevia.biz.id) & `aevia-web` (aevia.biz.id, www) — izin Dokter sudah ada (2026-12-06), tapi deploy dari sesi Claude gagal: proxy sesi mengganti izin unggah aset Cloudflare (401). Jalur: Cloudflare Workers Builds (sambung repo GitHub di dashboard; root `apps/console` / `apps/web`, build `npx opennextjs-cloudflare build`, deploy `npx wrangler deploy`)
-- [ ] Setelah domain Cloudflare jalan: hapus/arsipkan project Vercel + `vercel.json` (`apps/*/vercel.json` masih ada di repo)
+- [ ] Setelah domain Cloudflare jalan: hapus/arsipkan project Vercel + `vercel.json` (`apps/web` dan `apps/console` `vercel.json` sudah dihapus; `apps/mcp/vercel.json` dipertahankan karena MCP HTTP belum dipindah ke Cloudflare)
 - [ ] Dokter coba QR di produksi: daftar pasien → "QR — unggah dari HP" → scan dengan HP
 - [x] Tahap 3: pasien melihat hasil analisanya sendiri di member area (permintaan Dokter 2026-12-06): web pasien `/c/<slug>/hasil` (foto + tanda, sebelum/sesudah antar kunjungan, catatan dan rekomendasi dokter, tautan laporan), hanya-baca; API `GET /v1/me/analysis-results` dan `/v1/me/analysis-files/:id` terikat ke token pasien. Syarat tampil: kontak CRM pasien tertaut (email sama) dan staf sudah mengisi hasil
 - [x] Tahap 3 lanjutan: tombol "Bagikan ke pasien" / "Tarik kembali" per kunjungan di Ruang konsul (migrasi 0004); hasil baru terlihat pasien setelah dibagikan, tercatat siapa dan kapan

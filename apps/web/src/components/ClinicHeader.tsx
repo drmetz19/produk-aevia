@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { PublicClinic } from "@aevia/core";
 import { PoweredByAevia } from "@aevia/ui/logo";
+import { publicFileUrl } from "@/lib/files";
 import { PatientTopNav, type PatientTab } from "@/components/PatientNav";
 
 export function ClinicHeader({ clinic, nav = false, active }: { clinic: PublicClinic; nav?: boolean; active?: PatientTab }) {
@@ -10,7 +11,7 @@ export function ClinicHeader({ clinic, nav = false, active }: { clinic: PublicCl
         <Link href={`/c/${clinic.slug}${nav ? "/beranda" : ""}`} className="flex min-w-0 items-center gap-3">
           {clinic.logo_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={clinic.logo_url} alt={`Logo ${clinic.name}`} className="h-10 w-10 shrink-0 rounded-pill object-cover" />
+            <img src={publicFileUrl(clinic.logo_url)} alt={`Logo ${clinic.name}`} className="h-10 w-10 shrink-0 rounded-pill object-cover" />
           ) : (
             <span
               aria-hidden="true"

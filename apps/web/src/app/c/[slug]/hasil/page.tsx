@@ -3,8 +3,10 @@ import { notFound } from "next/navigation";
 import { ExternalLink, FileText, ScanFace } from "lucide-react";
 import { SEVERITY_LABEL, type Annotation, type PatientAnalysis } from "@aevia/core";
 import { PatientShell } from "@/components/PatientShell";
+import { PoweredByAevia } from "@aevia/ui/logo";
 import { PageIntro, btnPrimary, card, eyebrowCls, linkCls } from "@/components/PageIntro";
 import { fetchClinic } from "@/lib/api";
+import { publicFileUrl } from "@/lib/files";
 import { getAnalysisResults, requirePatient } from "@/lib/session";
 
 const SEV_COLOR: Record<Annotation["severity"], string> = { low: "#047857", medium: "#B45309", high: "#BE123C" };
@@ -43,6 +45,19 @@ export default async function Hasil({ params }: { params: Promise<{ slug: string
 
   return (
     <PatientShell clinic={clinic} active="hasil" width="max-w-3xl">
+      <div className="reveal flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+        <span className="flex min-w-0 items-center gap-3">
+          {clinic.logo_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={publicFileUrl(clinic.logo_url)} alt={`Logo ${clinic.name}`} className="size-11 shrink-0 rounded-pill object-cover" />
+          ) : (
+            <span aria-hidden="true" className="flex size-11 shrink-0 items-center justify-center rounded-pill bg-navy text-lg font-bold text-white">{clinic.name.charAt(0).toUpperCase()}</span>
+          )}
+          <span className="truncate text-base font-semibold text-navy">{clinic.name}</span>
+        </span>
+        {clinic.brand_mode === "cobrand" && <PoweredByAevia className="shrink-0" />}
+      </div>
+      <div className="mt-6" />
       <PageIntro eyebrow="Hasil analisa" title="Hasil analisa kulit Anda">
         <p>Foto dan catatan dari dokter setelah analisa kulit Anda di klinik. Halaman ini hanya untuk dilihat; hanya Anda yang dapat membukanya.</p>
       </PageIntro>
