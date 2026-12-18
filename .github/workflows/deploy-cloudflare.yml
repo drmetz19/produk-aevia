@@ -97,12 +97,12 @@ jobs:
       - name: Cek API hidup
         if: steps.gate.outputs.go == '1'
         run: |
-          URL="https://aevia-api.${{ steps.cf.outputs.sub }}.workers.dev/health"
+          URL="https://api.aevia.biz.id/health"
           for i in 1 2 3 4 5 6; do curl -fsS "$URL" && exit 0; sleep 10; done; exit 1
       - name: Alamat
         if: steps.gate.outputs.go == '1'
         run: |
           echo "### Aevia di Cloudflare" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Console: https://console.aevia.biz.id (cadangan: https://aevia-console.${{ steps.cf.outputs.sub }}.workers.dev)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Web pasien: https://aevia.biz.id (cadangan: https://aevia-web.${{ steps.cf.outputs.sub }}.workers.dev)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- API: https://api.aevia.biz.id (cadangan: https://aevia-api.${{ steps.cf.outputs.sub }}.workers.dev)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Console: https://console.aevia.biz.id" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Web pasien: https://aevia.biz.id" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API: https://api.aevia.biz.id" >> "$GITHUB_STEP_SUMMARY"
