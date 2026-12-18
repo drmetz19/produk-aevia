@@ -92,6 +92,7 @@ Migrasi baru: tambah `packages/db/migrations-d1/NNNN_nama.sql`, uji lokal, lalu 
 | `CONSOLE_URL` | ✔ | | | URL console untuk tautan atur password staf |
 | `ANTHROPIC_API_KEY` | ✔ | | | Opsional. Tanpa ini mode LLM tidak bisa dinyalakan; Sovia memakai skrip |
 | `ANTHROPIC_MODEL` | ✔ | | | Opsional. Default `claude-sonnet-5-5` |
+| `CLIENT_IP_SECRET` | ✔ | ✔ | ✔ | Opsional. Rahasia sama di ketiganya agar pembatas laju Form Cepat memakai IP pengunjung asli dari web/console (header `x-aevia-client-ip` hanya dipercaya bila disertai secret ini). Tanpa ini dipakai `cf-connecting-ip`. Buat: `openssl rand -hex 24`, lalu `wrangler secret put CLIENT_IP_SECRET` di tiap Worker |
 | `API_URL` | | ✔ | ✔ | `vars` di `wrangler.jsonc`: URL Worker API |
 | `API_PUBLIC_URL` | | | ✔ | URL API yang dijangkau browser (foto di konsol) |
 | `PATIENT_WEB_URL` | | | ✔ | URL web pasien, untuk tautan undangan WhatsApp |
