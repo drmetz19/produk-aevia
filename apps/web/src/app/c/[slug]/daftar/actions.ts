@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import type { PublicBranch } from "@aevia/core";
-import { API_URL, SLUG_RE } from "@/lib/session";
+import { API_URL, SLUG_RE, getToken } from "@/lib/session";
 
 export interface QuickFormState {
   error?: string;
@@ -42,7 +42,12 @@ export async function submitQuickForm(_prev: QuickFormState, fd: FormData): Prom
   try {
     const res = await fetch(`${API_URL}/v1/clinics/${slug}/quick-registrations`, {
       method: "POST",
-      headers: { "content-type": "application/json", ...(clientIp ? { "x-aevia-client-ip": clientIp } : {}) },
+      headers: {
+        "content-type": "application/json",
+        ...(clientIp && process.env.CLIENT_IP_SECRET ? { "x-aevia-client-ip": clientIp, "x-aevia-client-ip-secret": process.env.CLIENT_IP_SECRET } : {}),
+        // pasien yang sedang login: kunjungan tertaut ke akunnya (API memeriksa token dan klinik)
+        ...((await getToken(slug)) ? { authorization: `Bearer ${await getToken(slug)}` } : {}),
+      },
       body: JSON.stringify(body),
       cache: "no-store",
     });

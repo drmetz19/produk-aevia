@@ -12,7 +12,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   const res = await fetch(`${API_URL}/v1/upload-links/${token}/files`, {
     method: "POST",
     cache: "no-store",
-    headers: { "content-type": type, ...(ip ? { "x-aevia-client-ip": ip } : {}) },
+    headers: { "content-type": type, ...(ip && process.env.CLIENT_IP_SECRET ? { "x-aevia-client-ip": ip, "x-aevia-client-ip-secret": process.env.CLIENT_IP_SECRET } : {}) },
     body: await req.arrayBuffer(),
   });
   return Response.json(await res.json().catch(() => ({})), { status: res.status });

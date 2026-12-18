@@ -54,7 +54,7 @@ describe("cabang & Form Cepat", () => {
     expect(body.ticket).toMatch(/^FC-[0-9A-F]{6}$/);
     expect(body.branch.name).toBe("DrMetz Bhayangkara");
     const c = await db.rows<{ phone: string; email: string; stage: string; source: string; tags: string }>(sql`SELECT c.phone, c.email, c.stage, c.source, c.tags FROM contacts c JOIN quick_registrations q ON q.contact_id = c.id WHERE q.id = ${body.id}`);
-    expect(c[0]).toMatchObject({ phone: "6281211112222", email: "uji1@contoh.com", stage: "new", source: "walk_in" });
+    expect(c[0]).toMatchObject({ phone: "6281211112222", email: null, stage: "new", source: "walk_in" });
     expect(JSON.parse(c[0]!.tags)).toEqual(["form-cepat", "cabang:bhayangkara"]);
     const a = await db.rows(sql`SELECT after FROM audit_logs WHERE entity_id = ${body.id}`);
     expect(a.length).toBeGreaterThan(0);
