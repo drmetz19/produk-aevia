@@ -17,6 +17,7 @@
     }
   ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "aevia-files" }],
+  "routes": [{ "pattern": "api.aevia.biz.id", "custom_domain": true }],
   "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "NODE_ENV": "production",
