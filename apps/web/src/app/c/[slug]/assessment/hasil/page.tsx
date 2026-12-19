@@ -14,6 +14,8 @@ const levelIcon: Record<Level, { Icon: typeof CheckCircle2; cls: string; bar: st
   priority: { Icon: AlertTriangle, cls: "text-critical", bar: "border-l-critical" },
 };
 
+export const metadata = { title: "Hasil asesmen" };
+
 export default async function Hasil({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const clinic = await fetchClinic(slug);

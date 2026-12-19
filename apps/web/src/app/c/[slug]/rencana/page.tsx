@@ -27,6 +27,8 @@ const Badge = ({ children }: { children: string }) => (
   </span>
 );
 
+export const metadata = { title: "Rencana" };
+
 export default async function Rencana({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const clinic = await fetchClinic(slug);

@@ -8,6 +8,8 @@ import { fetchClinic } from "@/lib/api";
 import { getConsents, requirePatient } from "@/lib/session";
 import { saveConsents } from "../actions";
 
+export const metadata = { title: "Persetujuan" };
+
 export default async function Consent({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ dari?: string }> }) {
   const { slug } = await params;
   const { dari } = await searchParams;

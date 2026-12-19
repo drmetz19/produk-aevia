@@ -11,6 +11,8 @@ import { fetchPrograms, getDraft, getMyRequests, requirePatient, rupiah } from "
 import { IntakeForm } from "./IntakeForm";
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ program?: string; pesan?: string }> };
+export const metadata = { title: "Konsultasi" };
+
 export default async function Konsultasi({ params, searchParams }: Props) {
   const { slug } = await params;
   const { program: programId, pesan } = await searchParams;

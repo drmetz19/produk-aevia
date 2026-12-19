@@ -9,6 +9,8 @@ import { getCheckinForm, requirePatient } from "@/lib/session";
 import { submitCheckinAction } from "../actions";
 
 
+export const metadata = { title: "Check-in" };
+
 export default async function Checkin({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ pesan?: string }> }) {
   const { slug } = await params;
   const { pesan } = await searchParams;

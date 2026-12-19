@@ -29,6 +29,8 @@ const PatientBubble = ({ children }: { children: React.ReactNode }) => (
   </div>
 );
 
+export const metadata = { title: "Asesmen" };
+
 export default async function AssessmentPage({ params, searchParams }: Props) {
   const { slug } = await params;
   const { pesan } = await searchParams;
