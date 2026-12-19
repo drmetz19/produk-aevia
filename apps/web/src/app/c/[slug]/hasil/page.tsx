@@ -31,6 +31,8 @@ function Photo({ slug, f, alt }: { slug: string; f: PatientAnalysis["files"][num
   );
 }
 
+export const metadata = { title: "Hasil" };
+
 export default async function Hasil({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const clinic = await fetchClinic(slug);

@@ -6,6 +6,8 @@ import { PageIntro, card, linkCls } from "@/components/PageIntro";
 import { fetchClinic } from "@/lib/api";
 import { fetchPrograms, requirePatient } from "@/lib/session";
 
+export const metadata = { title: "Program" };
+
 export default async function Program({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const clinic = await fetchClinic(slug);

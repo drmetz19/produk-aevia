@@ -8,6 +8,8 @@ import { PageIntro, btnNavy, btnPrimary, card, linkCls } from "@/components/Page
 import { fetchClinic } from "@/lib/api";
 import { getProgress, requirePatient } from "@/lib/session";
 
+export const metadata = { title: "Progres" };
+
 export default async function Progres({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ info?: string }> }) {
   const { slug } = await params;
   const { info } = await searchParams;

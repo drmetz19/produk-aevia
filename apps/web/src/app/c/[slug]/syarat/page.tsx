@@ -4,6 +4,8 @@ import { ClinicHeader } from "@/components/ClinicHeader";
 import { PageIntro, linkCls } from "@/components/PageIntro";
 import { brandStyle, fetchClinic } from "@/lib/api";
 
+export const metadata = { title: "Syarat" };
+
 export default async function Syarat({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const clinic = await fetchClinic(slug);

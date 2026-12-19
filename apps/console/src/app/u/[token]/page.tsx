@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { publicUploadInfoSchema } from "@aevia/core";
 import { AeviaMark, PoweredByAevia } from "@aevia/ui/logo";
 import { API_URL } from "@/lib/api";
@@ -11,6 +12,8 @@ export default async function UnggahDariHp({ params }: { params: Promise<{ token
   const { token } = await params;
   const valid = /^[A-Za-z0-9_-]{20,64}$/.test(token);
   const res = valid ? await fetch(`${API_URL}/v1/upload-links/${token}`, { cache: "no-store" }).catch(() => null) : null;
+  // Tautan salah format atau tidak dikenal: status 404 sungguhan (halaman ramahnya ada di not-found.tsx).
+  if (!valid || res?.status === 404) notFound();
   const info = res?.ok ? publicUploadInfoSchema.parse(await res.json()) : null;
   const err = !info ? ((await res?.json().catch(() => ({}))) as { message?: string } | undefined)?.message : undefined;
   return (

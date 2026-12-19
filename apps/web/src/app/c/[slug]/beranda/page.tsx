@@ -24,6 +24,8 @@ import { REMINDER_CTA } from "@aevia/core";
 import { getConsents, getCurrentPlan, getLatestAssessment, getMyRequests, getReminders, requirePatient } from "@/lib/session";
 import { logout, markReminderReadAction } from "../actions";
 
+export const metadata = { title: "Beranda" };
+
 export default async function Beranda({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ info?: string }> }) {
   const { slug } = await params;
   const { info } = await searchParams;
