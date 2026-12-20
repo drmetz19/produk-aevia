@@ -5,7 +5,8 @@ import type { NextConfig } from "next";
  * (skrip inline Next) dan belum diuji di OpenNext.
  */
 const securityHeaders = [
-  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+  // Tanpa includeSubDomains: web juga melayani domain milik klinik, dan subdomain mereka bisa saja belum HTTPS.
+  { key: "Strict-Transport-Security", value: "max-age=31536000" },
   // Web pasien tidak pernah perlu ditampilkan di dalam bingkai (iframe) situs lain.
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
