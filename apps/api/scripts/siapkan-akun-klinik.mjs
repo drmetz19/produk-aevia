@@ -21,8 +21,10 @@ import { appendFileSync, chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { DEFAULT_SKIN_PARAMETERS } from "../../../packages/core/src/clinical.ts";
-import { PASSWORD_MIN } from "../../../packages/core/src/auth.ts";
+// Disalin dari packages/core (clinical.ts DEFAULT_SKIN_PARAMETERS, auth.ts PASSWORD_MIN) agar skrip jalan
+// tanpa pnpm install. Test apps/api/src/scripts-siapkan-akun.test.ts memastikan nilainya tetap sama.
+export const PASSWORD_MIN = 10;
+export const DEFAULT_SKIN_PARAMETERS = [{"key": "melasma_hiperpigmentasi", "label": "Melasma & hiperpigmentasi"}, {"key": "eritema_vaskular", "label": "Eritema vaskular"}, {"key": "komedo_porfirin", "label": "Komedo & porfirin"}, {"key": "tewl_dehidrasi", "label": "TEWL & dehidrasi"}, {"key": "tekstur_pori", "label": "Tekstur & pori"}, {"key": "skor_keseluruhan", "label": "Skor kulit keseluruhan"}];
 
 // Klinik yang dibuat: entitas usaha terpisah (data, staf, dan halaman /c/<slug> masing-masing).
 const CLINICS = [
