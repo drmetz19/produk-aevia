@@ -71,13 +71,15 @@
   background-clip: text;
   color: transparent;
 }
+/* Bar menempel: latar cukup pekat (96%) supaya teks yang lewat di belakangnya tidak mengganggu keterbacaan;
+   blur hanya pemanis. Tanpa dukungan backdrop-filter atau bila pengguna minta transparansi dikurangi: pekat penuh. */
 .glass-bar {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: color-mix(in srgb, var(--brand-surface) 82%, transparent);
-  backdrop-filter: saturate(160%) blur(14px);
-  -webkit-backdrop-filter: saturate(160%) blur(14px);
+  background: color-mix(in srgb, var(--brand-surface) 96%, transparent);
+  backdrop-filter: saturate(160%) blur(16px);
+  -webkit-backdrop-filter: saturate(160%) blur(16px);
 }
 @keyframes rise {
   from { opacity: 0; transform: translateY(18px); }
@@ -174,10 +176,16 @@
 }
 /* Bar navigasi bawah (mobile) */
 .tabbar {
-  background: color-mix(in srgb, var(--brand-surface) 88%, transparent);
+  background: color-mix(in srgb, var(--brand-surface) 96%, transparent);
   backdrop-filter: saturate(160%) blur(16px);
   -webkit-backdrop-filter: saturate(160%) blur(16px);
   padding-bottom: env(safe-area-inset-bottom);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-bar, .tabbar { background: var(--brand-surface); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass-bar, .tabbar { background: var(--brand-surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 .pb-tabbar { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 @media (min-width: 1024px) { .pb-tabbar { padding-bottom: 56px; } }
