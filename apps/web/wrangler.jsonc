@@ -9,7 +9,8 @@
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "aevia-web" }],
   "routes": [{ "pattern": "aevia.biz.id", "custom_domain": true }],
   "vars": {
-    "API_URL": "https://aevia-api.GANTI.workers.dev",
+    // Domain API, bukan aevia-api.<akun>.workers.dev: Worker API memakai custom domain sehingga workers.dev-nya mati (404).
+    "API_URL": "https://api.aevia.biz.id",
     "API_PUBLIC_URL": "https://api.aevia.biz.id",
     "PLATFORM_HOSTS": "aevia.biz.id,aevia-web.GANTI.workers.dev,localhost",
     // Klinik yang dibuka di alamat utama (/). Kosong = beranda AEVIA netral. Isi slug setelah klinik dibuat di console.

@@ -9,7 +9,8 @@
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "aevia-console" }],
   "routes": [{ "pattern": "console.aevia.biz.id", "custom_domain": true }],
   "vars": {
-    "API_URL": "https://aevia-api.GANTI.workers.dev",
+    // Domain API, bukan aevia-api.<akun>.workers.dev: Worker API memakai custom domain sehingga workers.dev-nya mati (404).
+    "API_URL": "https://api.aevia.biz.id",
     "API_PUBLIC_URL": "https://api.aevia.biz.id",
     "PATIENT_WEB_URL": "https://aevia.biz.id",
     "WEB_PUBLIC_URL": "https://aevia.biz.id"
