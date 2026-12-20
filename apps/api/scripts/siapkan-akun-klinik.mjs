@@ -106,7 +106,10 @@ function d1(sqlOrFile, isFile = false) {
     ["wrangler", "d1", "execute", "aevia", ...where, "--json", isFile ? "--file" : "--command", sqlOrFile],
     { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
   );
-  return JSON.parse(out);
+  // --remote --file mencetak baris kemajuan ("├ Checking if file needs uploading", …) sebelum JSON: ambil mulai "[" pertama di awal baris.
+  const start = out.search(/^\[/m);
+  if (start < 0) throw new Error("Keluaran wrangler tidak berisi JSON:\n" + out);
+  return JSON.parse(out.slice(start));
 }
 const rows = (sql) => d1(sql)[0]?.results ?? [];
 const q = (v) => (v === null ? "NULL" : `'${String(v).replaceAll("'", "''")}'`);
