@@ -105,9 +105,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const start = typeof input.url === "string" && input.url.length <= 2000 ? safeUrl(input.url.trim()) : null;
   if (!start) return Response.json({ message: "Isi QR bukan tautan web yang bisa dibuka." }, { status: 422 });
 
+  /** null = tersimpan; selain itu status & pesan galat dari API (422 = berkas dinilai rusak). */
   const attach = async (type: string, body: Uint8Array) => {
     const res = await fetch(`${API_URL}/v1/staff/quick-registrations/${id}/files`, { method: "POST", cache: "no-store", headers: { authorization: `Bearer ${token}`, "content-type": type }, body: body as BodyInit });
-    return res.ok ? null : (((await res.json().catch(() => ({}))) as { message?: string }).message ?? "Berkas belum tersimpan.");
+    if (res.ok) return null;
+    return { status: res.status, message: ((await res.json().catch(() => ({}))) as { message?: string }).message ?? "Berkas belum tersimpan." };
   };
 
   // Tautan dari QR selalu dicatat di data pasien, berhasil atau tidak fotonya ditarik.
@@ -118,21 +120,32 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!first) return Response.json({ added: 0, link: start.href, message: "Tautan terbaca, tetapi halamannya tidak bisa dibuka dari AEVIA." });
     if (IMG.has(first.type) || first.type === "application/pdf") {
       const err = await attach(first.type, first.body);
-      return Response.json({ added: err ? 0 : 1, link: start.href, message: err ?? undefined });
+      return Response.json({ added: err ? 0 : 1, link: start.href, message: err?.message });
     }
     if (first.body.byteLength > MAX_HTML) return Response.json({ added: 0, link: start.href, message: "Halaman hasil terlalu besar untuk dibaca." });
     const links = imageLinks(new TextDecoder().decode(first.body), first.url);
     let added = 0;
+    /** Gambar yang dinilai rusak (422) dilewati agar sisa foto tetap ditarik. */
+    let skipped = 0;
     let err: string | null = null;
     for (const u of links) {
       if (added >= MAX_PULL) break;
       const img = await grab(u, MAX_BYTES).catch(() => null);
       if (!img || !IMG.has(img.type) || img.body.byteLength < MIN_PHOTO) continue;
-      err = await attach(img.type, img.body);
-      if (err) break;
+      const fail = await attach(img.type, img.body);
+      if (fail?.status === 422) {
+        skipped++;
+        continue;
+      }
+      if (fail) {
+        err = fail.message;
+        break;
+      }
       added++;
     }
-    return Response.json({ added, link: start.href, message: added ? (err ?? undefined) : (err ?? "Tautan terbaca, tetapi foto di halaman itu belum bisa ditarik otomatis.") });
+    const skipNote = skipped ? `${skipped} gambar dari halaman hasil dilewati karena tampak rusak.` : null;
+    const message = [err ?? (added ? null : "Tautan terbaca, tetapi foto di halaman itu belum bisa ditarik otomatis."), skipNote].filter((s): s is string => Boolean(s)).map((s) => (/[.!?]$/.test(s) ? s : `${s}.`)).join(" ");
+    return Response.json({ added, skipped, link: start.href, message: message || undefined });
   } catch {
     return Response.json({ added: 0, link: start.href, message: "Tautan terbaca, tetapi halamannya tidak merespons." });
   }
