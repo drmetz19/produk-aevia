@@ -3,13 +3,14 @@ import { sql } from "drizzle-orm";
 import { createDb, seed, type Db } from "@aevia/db";
 import type { MailMessage } from "../auth/otp-sender";
 import { buildApp } from "../../app";
+import { TEST_PNG } from "../../testing/files";
 
 // Pasien melihat hasil analisa MILIKNYA sendiri (hanya-baca). Penjaga akses: pasien lain / klinik lain → daftar kosong atau 404.
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
 const clock = new Date("2026-12-06T03:00:00Z");
 const sent: { email: string; code: string }[] = [];
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const PNG = TEST_PNG;
 
 beforeAll(async () => {
   db = await createDb();
@@ -216,7 +217,7 @@ describe("pasien melihat hasil analisa sendiri", () => {
     expect((await results(tok)).json().results[0].files.map((x: { id: string }) => x.id)).toEqual([first]);
     // tautan QR publik dipakai setelah dibagikan
     const link = (await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${rid}/upload-link`, headers: auth(dr) })).json();
-    const up = await app.inject({ method: "POST", url: `/v1/upload-links/${link.token}/files`, headers: { "content-type": "image/png" }, payload: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9, 9]) });
+    const up = await app.inject({ method: "POST", url: `/v1/upload-links/${link.token}/files`, headers: { "content-type": "image/png" }, payload: PNG });
     expect(up.statusCode).toBe(201);
     const late = (await db.rows<{ id: string }>(sql`SELECT id FROM quick_registration_files WHERE registration_id = ${rid} AND id <> ${first}`))[0]!.id;
     // pasien tetap melihat berkas lama, TIDAK berkas baru
