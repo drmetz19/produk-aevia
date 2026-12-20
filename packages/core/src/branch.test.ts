@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkQuickFile, sniffQuickFile } from "./branch";
+import { checkQuickFile, PDF_EOF_WINDOW, sniffQuickFile } from "./branch";
 
 // Berkas asli kecil dari encoder Chromium (canvas.toDataURL), bukan buatan tangan.
 const JPEG = Buffer.from(
@@ -57,6 +57,21 @@ describe("checkQuickFile: regresi berkas sah yang sempat tertolak", () => {
     expect(reason(big)).toBe("image/jpeg");
     expect(performance.now() - t).toBeLessThan(500);
   });
+  it("JPEG dengan byte pengisi 00/FF di antara segmen (ditoleransi seperti libjpeg)", () => {
+    const at = 2 + 2 + JPEG.readUInt16BE(4); // setelah SOI + segmen APP0
+    expect(reason(cat(JPEG.subarray(0, at), Buffer.from([0, 0, 0]), JPEG.subarray(at)))).toBe("image/jpeg");
+    expect(reason(cat(JPEG.subarray(0, at), Buffer.from([0xff, 0xff]), JPEG.subarray(at)))).toBe("image/jpeg");
+    // sampah selain 00/FF di antara segmen tetap ditolak
+    expect(reason(cat(JPEG.subarray(0, at), "zz", JPEG.subarray(at)))).toBe("corrupt");
+  });
+  it("WebP dengan byte tambahan setelah ukuran RIFF tetap lolos", () => {
+    expect(reason(cat(WEBP, Buffer.from([0])))).toBe("image/webp");
+    expect(reason(cat(WEBP, Buffer.alloc(4096, 0x11)))).toBe("image/webp");
+  });
+  it("PDF dengan sampah > 1 KB setelah %%EOF tetap lolos (selama %%EOF di 64 KB terakhir)", () => {
+    expect(reason(cat(PDF, Buffer.alloc(2000, 0)))).toBe("application/pdf");
+    expect(reason(cat(PDF, Buffer.alloc(PDF_EOF_WINDOW - 100, 0x41)))).toBe("application/pdf");
+  });
 });
 
 describe("checkQuickFile: berkas tak sah ditolak", () => {
@@ -92,8 +107,7 @@ describe("checkQuickFile: berkas tak sah ditolak", () => {
     zeroWidth.writeUInt32BE(0, 16);
     expect(reason(zeroWidth)).toBe("corrupt");
   });
-  it("WebP dengan ukuran RIFF tidak sama dengan panjang berkas", () => {
-    expect(reason(cat(WEBP, "<html>tambahan</html>"))).toBe("corrupt");
+  it("WebP dengan ukuran RIFF melebihi panjang berkas (terpotong) atau terlalu kecil", () => {
     expect(reason(WEBP.subarray(0, WEBP.length - 10))).toBe("corrupt");
     const zero = Buffer.from(WEBP);
     zero.writeUInt32LE(0, 4);
@@ -101,6 +115,6 @@ describe("checkQuickFile: berkas tak sah ditolak", () => {
   });
   it("PDF tanpa %%EOF di bagian akhir", () => {
     expect(reason(Buffer.from("%PDF-1.4\n1 0 obj << >> endobj\n<html><script>alert(1)</script></html>"))).toBe("corrupt");
-    expect(reason(cat(PDF, Buffer.alloc(4096, 0x20).fill(0x41)))).toBe("corrupt");
+    expect(reason(cat(PDF, Buffer.alloc(PDF_EOF_WINDOW + 1, 0x41)))).toBe("corrupt");
   });
 });

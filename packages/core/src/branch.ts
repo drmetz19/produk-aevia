@@ -157,7 +157,7 @@ const u32le = (b: Uint8Array, at: number) => ((b[at + 3]! << 24) >>> 0) + (b[at 
 
 /**
  * JPEG: SOI, lalu segmen bertanda panjang yang sah sampai SOS, lalu data gambar yang diakhiri EOI (FF D9).
- * Data di dalam scan tidak pernah memuat
+ * Byte pengisi 00/FF di antara segmen ditoleransi (seperti libjpeg). Data di dalam scan tidak pernah memuat
  * FF D9 (FF di-"stuff" jadi FF 00), jadi FF D9 pertama setelah SOS = EOI. Data setelah EOI (trailer, mis. foto
  * bergerak/metadata pabrikan HP) diterima apa adanya.
  */
@@ -165,6 +165,7 @@ function checkJpeg(b: Uint8Array): boolean {
   let p = 2;
   let sos = false;
   while (p + 4 <= b.length) {
+    while (b[p] === 0x00 && p + 4 < b.length) p++; // byte pengisi 00 di antara segmen
     if (b[p] !== 0xff) return false;
     while (b[p + 1] === 0xff && p + 2 < b.length) p++; // byte pengisi FF
     if (p + 4 > b.length) return false;
@@ -198,15 +199,22 @@ function checkPng(b: Uint8Array): boolean {
   return false;
 }
 
-/** WebP: ukuran RIFF harus sama dengan panjang berkas, dan chunk pertama VP8/VP8L/VP8X. */
+/**
+ * WebP: ukuran RIFF mencakup minimal "WEBP" + satu kepala chunk dan tidak melebihi panjang berkas
+ * (byte tambahan setelah RIFF ditoleransi seperti libwebp), dan chunk pertama VP8/VP8L/VP8X.
+ */
 function checkWebp(b: Uint8Array): boolean {
   if (b.length < 20) return false;
-  return u32le(b, 4) + 8 === b.length && ["VP8 ", "VP8L", "VP8X"].includes(ascii(b, 12, 4));
+  const riffEnd = u32le(b, 4) + 8;
+  return riffEnd >= 20 && riffEnd <= b.length && ["VP8 ", "VP8L", "VP8X"].includes(ascii(b, 12, 4));
 }
 
-/** PDF: diawali %PDF- dan memuat %%EOF di 1024 byte terakhir (toleransi pembaca PDF umum). */
+/** Jendela akhir tempat %%EOF dicari. Banyak pembaca PDF (mis. pdf.js, Poppler) menoleransi sampah setelah %%EOF. */
+export const PDF_EOF_WINDOW = 64 * 1024;
+
+/** PDF: diawali %PDF- dan memuat %%EOF di 64 KB terakhir. */
 function checkPdf(b: Uint8Array): boolean {
-  const tail = b.subarray(Math.max(0, b.length - 1024));
+  const tail = b.subarray(Math.max(0, b.length - PDF_EOF_WINDOW));
   for (let i = tail.length - 5; i >= 0; i--) {
     if (tail[i] === 0x25 && tail[i + 1] === 0x25 && tail[i + 2] === 0x45 && tail[i + 3] === 0x4f && tail[i + 4] === 0x46) return true;
   }
