@@ -42,7 +42,9 @@ cd apps/api
 npx wrangler d1 execute aevia --remote --command "INSERT INTO platform_admins (id, email, name, created_at) VALUES (lower(hex(randomblob(16))), '<email-admin>', '<nama-admin>', unixepoch()*1000)"
 ```
 
-Kolom `created_at` berisi milidetik sejak epoch (`unixepoch()*1000`). Email harus unik. Setelah itu admin masuk di console dengan kode OTP yang dikirim ke email tersebut, lalu membuat klinik pertama dari menu Admin → Klinik. Periksa hasilnya:
+Kolom `created_at` berisi milidetik sejak epoch (`unixepoch()*1000`). Email harus unik. Console masuk dengan email + password, dan admin baru belum punya password: buka `/masuk`, klik "Lupa atau belum punya password?", isi email yang sama persis, lalu atur password dari link di email. Setelah itu buat klinik dari menu Admin → Klinik.
+
+Cara cepat tanpa email: `node scripts/siapkan-akun-klinik.mjs --email <email-admin> --remote` dari `apps/api` membuat admin super beserta password acak dan empat klinik (drmetz, drmetz-jakarta, sukhmaraga, aging-gracefully) lengkap dengan admin klinik ber-password. Password hanya tampil di terminal dan tersimpan di `~/aevia-akun-produksi.txt` (izin 600). Uji dulu dengan `--local`. Periksa hasilnya:
 
 ```bash
 npx wrangler d1 execute aevia --remote --command "SELECT id, email, name FROM platform_admins"
