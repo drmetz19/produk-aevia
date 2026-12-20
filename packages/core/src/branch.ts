@@ -147,20 +147,19 @@ const ascii = (b: Uint8Array, at: number, len: number) => (at + len <= b.length 
 const u32be = (b: Uint8Array, at: number) => ((b[at]! << 24) >>> 0) + (b[at + 1]! << 16) + (b[at + 2]! << 8) + b[at + 3]!;
 const u32le = (b: Uint8Array, at: number) => ((b[at + 3]! << 24) >>> 0) + (b[at + 2]! << 16) + (b[at + 1]! << 8) + b[at]!;
 
-/** Penanda markup yang tidak boleh ikut di belakang gambar (berkas "polyglot" gambar + HTML/SVG/skrip). */
-const MARKUP = ["<html", "<script", "<svg", "<!doctype", "<iframe", "<body", "<?xml", "<object", "<embed"];
-function hasMarkup(b: Uint8Array, from: number): boolean {
-  for (let i = b.indexOf(0x3c, from); i !== -1; i = b.indexOf(0x3c, i + 1)) {
-    const head = ascii(b, i, Math.min(9, b.length - i)).toLowerCase();
-    if (MARKUP.some((m) => head.startsWith(m))) return true;
-  }
-  return false;
-}
+/*
+ * Catatan keamanan: pemeriksaan di bawah hanya memastikan struktur berkas utuh (tidak terpotong/rusak).
+ * Ini BUKAN penangkal polyglot: data setelah EOI/IEND, segmen komentar JPEG, atau isi PDF tidak dipindai
+ * untuk markup (pemindaian seperti itu mahal untuk berkas 10 MB dan bisa menolak trailer biner sah, mis.
+ * foto bergerak/MPF). Perlindungan dari berkas yang ditafsirkan sebagai HTML ada di sisi penyajian:
+ * content-type = jenis hasil deteksi di sini, `x-content-type-options: nosniff`, dan bukan dari asal halaman aplikasi.
+ */
 
 /**
  * JPEG: SOI, lalu segmen bertanda panjang yang sah sampai SOS, lalu data gambar yang diakhiri EOI (FF D9).
- * Data di dalam scan tidak pernah memuat FF D9 (FF di-"stuff" jadi FF 00), jadi FF D9 pertama setelah SOS = EOI.
- * Data setelah EOI (trailer, mis. foto bergerak/metadata pabrikan HP) diterima, asal bukan markup.
+ * Data di dalam scan tidak pernah memuat
+ * FF D9 (FF di-"stuff" jadi FF 00), jadi FF D9 pertama setelah SOS = EOI. Data setelah EOI (trailer, mis. foto
+ * bergerak/metadata pabrikan HP) diterima apa adanya.
  */
 function checkJpeg(b: Uint8Array): boolean {
   let p = 2;
@@ -168,6 +167,7 @@ function checkJpeg(b: Uint8Array): boolean {
   while (p + 4 <= b.length) {
     if (b[p] !== 0xff) return false;
     while (b[p + 1] === 0xff && p + 2 < b.length) p++; // byte pengisi FF
+    if (p + 4 > b.length) return false;
     const m = b[p + 1]!;
     if (m === 0x00 || m === 0xd8 || m === 0xd9) return false;
     if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { p += 2; continue; } // penanda tanpa panjang
@@ -178,7 +178,7 @@ function checkJpeg(b: Uint8Array): boolean {
   }
   if (!sos) return false;
   for (let i = p; i + 1 < b.length; i++) {
-    if (b[i] === 0xff && b[i + 1] === 0xd9) return !hasMarkup(b, i + 2);
+    if (b[i] === 0xff && b[i + 1] === 0xd9) return true;
   }
   return false;
 }
@@ -193,7 +193,7 @@ function checkPng(b: Uint8Array): boolean {
     const type = ascii(b, p + 4, 4);
     if (!/^[A-Za-z]{4}$/.test(type) || len > b.length - p - 12) return false;
     p += 12 + len;
-    if (type === "IEND") return len === 0 && !hasMarkup(b, p);
+    if (type === "IEND") return len === 0;
   }
   return false;
 }

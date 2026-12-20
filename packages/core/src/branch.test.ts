@@ -44,6 +44,21 @@ describe("checkQuickFile: berkas sah lolos", () => {
   });
 });
 
+describe("checkQuickFile: regresi berkas sah yang sempat tertolak", () => {
+  it("trailer biner JPEG/PNG yang kebetulan memuat \"<svg\"/\"<html\" tetap lolos (mis. motion photo/MPF)", () => {
+    const trailer = cat(Buffer.from([0, 0, 0, 0x18]), "ftypmp42", Buffer.from([1, 2, 3]), "<sVg", Buffer.alloc(64, 9), "<html");
+    expect(reason(cat(JPEG, trailer))).toBe("image/jpeg");
+    expect(reason(cat(PNG, trailer))).toBe("image/png");
+  });
+  it("JPEG 10 MB dengan trailer penuh '<' diperiksa cepat (bukan detik-an CPU)", () => {
+    const big = new Uint8Array(10 * 1024 * 1024).fill(0x3c);
+    big.set(JPEG);
+    const t = performance.now();
+    expect(reason(big)).toBe("image/jpeg");
+    expect(performance.now() - t).toBeLessThan(500);
+  });
+});
+
 describe("checkQuickFile: berkas tak sah ditolak", () => {
   it("kosong dan terlalu kecil", () => {
     expect(reason(new Uint8Array())).toBe("empty");
@@ -60,10 +75,6 @@ describe("checkQuickFile: berkas tak sah ditolak", () => {
     const poly = cat(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), "JFIF\0\x01\x01\0\0\x01\0\x01\0\0", "<html><script>alert(document.cookie)</script></html>".repeat(3));
     expect(reason(poly)).toBe("corrupt");
     expect(sniffQuickFile(poly)).toBeNull();
-  });
-  it("polyglot: JPEG utuh lalu HTML/skrip di belakang EOI", () => {
-    expect(reason(cat(JPEG, "<html><script>alert(1)</script></html>"))).toBe("corrupt");
-    expect(reason(cat(PNG, "<svg onload=alert(1)>"))).toBe("corrupt");
   });
   it("JPEG terpotong (tanpa EOI) atau panjang segmen melebihi berkas", () => {
     expect(reason(JPEG.subarray(0, JPEG.length - 2))).toBe("corrupt");
