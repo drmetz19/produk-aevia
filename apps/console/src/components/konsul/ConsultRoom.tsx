@@ -175,16 +175,17 @@ export function ConsultRoom({ r, visits, templates, time, doctor }: { r: StaffQu
 
           {/* tautan laporan */}
           <section className={`${card} space-y-3 p-4`}>
-            <div className="flex items-center gap-4">
+            {/* Judul di baris sendiri (lebar penuh kartu) supaya tidak terjepit QR + tombol saat kolom kiri sempit (±1100–1300 px). */}
+            <p className={eyebrow}>Tautan laporan &amp; analisa</p>
+            <div className="flex items-center gap-3">
               <button type="button" onClick={() => setQrOpen(true)} disabled={!qr} aria-label="Perbesar barcode laporan" className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[12px] border border-sand bg-ivory p-1.5 text-slate disabled:cursor-default">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {qr ? <img src={qr} alt="" className="size-full" /> : <QrCode size={26} strokeWidth={1.5} aria-hidden="true" />}
               </button>
               <div className="min-w-0 flex-1">
-                <p className={eyebrow}>Tautan laporan &amp; analisa</p>
-                <p className="mt-0.5 text-[12px] text-slate">{r.links.length ? `${r.links.length}/${MAX_QUICK_LINKS} tautan · klik untuk membuka` : "Tambahkan tautan laporan alat, atau unggah gambar QR-nya di kolom foto."}</p>
+                <p className="text-[12px] leading-5 text-slate">{r.links.length ? `${r.links.length}/${MAX_QUICK_LINKS} tautan · klik untuk membuka` : "Tambahkan tautan laporan alat, atau unggah gambar QR-nya di kolom foto."}</p>
+                {qr && <button type="button" onClick={() => setQrOpen(true)} className="mt-1.5 rounded-[10px] border border-sand bg-ivory px-2.5 py-1 text-[11px] font-bold text-navy hover:bg-sand">Cek QR</button>}
               </div>
-              {qr && <button type="button" onClick={() => setQrOpen(true)} className="shrink-0 rounded-[10px] border border-sand bg-ivory px-2.5 py-1.5 text-[11px] font-bold text-navy hover:bg-sand">Cek QR</button>}
             </div>
             {r.links.length > 0 && (
               <ul className="space-y-1.5">
@@ -206,7 +207,7 @@ export function ConsultRoom({ r, visits, templates, time, doctor }: { r: StaffQu
                   {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <QrCode size={14} aria-hidden="true" />} Unggah gambar QR → jadi tautan
                 </label>
                 <p className="text-center text-[11px] text-slate">atau ketik tautannya sendiri</p>
-                <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-cols-1">
                   <label className="sr-only" htmlFor="lk-label">Nama tautan</label>
                   <input id="lk-label" value={link.label} maxLength={60} onChange={(e) => setLink((v) => ({ ...v, label: e.target.value }))} placeholder="Nama (opsional)" className="min-w-0 rounded-[10px] border border-sand bg-white px-3 py-2 text-[12px] text-navy" />
                   <label className="sr-only" htmlFor="lk-url">Alamat tautan</label>
