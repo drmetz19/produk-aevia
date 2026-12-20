@@ -5,6 +5,7 @@ import { createDb, seed, type Db } from "@aevia/db";
 import type { MailMessage } from "../auth/otp-sender";
 import { buildApp } from "../../app";
 import { runBranchSimulation } from "../../simulation/branches";
+import { TEST_PNG, TEST_PDF } from "../../testing/files";
 
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
@@ -125,14 +126,20 @@ describe("cabang & Form Cepat", () => {
     const adm = await staff("admin@drmetz.test");
     const h = { authorization: `Bearer ${adm}` };
     const reg = (await app.inject({ method: "POST", url: "/v1/staff/quick-registrations", headers: h, payload: { branch: "bhayangkara", name: "Analisa Kulit", phone: "0813 7777 8888" } })).json();
-    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const png = TEST_PNG;
     const up = await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "image/png" }, payload: png });
     expect(up.statusCode).toBe(201);
     expect(up.json()).toMatchObject({ content_type: "image/png", bytes: png.length });
-    const pdf = await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "application/pdf" }, payload: Buffer.from("%PDF-1.4 hasil") });
+    const pdf = await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "application/pdf" }, payload: TEST_PDF });
     expect(pdf.statusCode).toBe(201);
     // isi bukan gambar/PDF walau header mengaku PNG → 415
     expect((await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "image/png" }, payload: Buffer.from("<svg></svg>") })).statusCode).toBe(415);
+    // polyglot: kepala JPEG lalu HTML tanpa EOI → ditolak sebagai berkas rusak; PDF tanpa %%EOF juga
+    const poly = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0<html><script>alert(1)</script></html>")]);
+    const bad = await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "image/jpeg" }, payload: poly });
+    expect(bad.statusCode).toBe(422);
+    expect(bad.json().error).toBe("corrupt_file");
+    expect((await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "application/pdf" }, payload: Buffer.from("%PDF-1.4 hasil tanpa penutup, terpotong di tengah jalan") })).statusCode).toBe(422);
 
     const list = (await app.inject({ method: "GET", url: "/v1/staff/quick-registrations?branch=bhayangkara", headers: h })).json();
     const item = list.items.find((x: { id: string }) => x.id === reg.id);
@@ -157,7 +164,7 @@ describe("cabang & Form Cepat", () => {
     const regRes = await app.inject({ method: "POST", url: "/v1/staff/quick-registrations", headers: h, payload: { branch: "bhayangkara", name: "Seri Foto", phone: "0813 9999 0000" } });
     expect(regRes.statusCode, regRes.body).toBe(201);
     const reg = regRes.json();
-    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9]);
+    const png = TEST_PNG;
     const ids: string[] = [];
     for (let i = 0; i < MAX_QUICK_FILES; i++) {
       const r = await app.inject({ method: "POST", url: `/v1/staff/quick-registrations/${reg.id}/files`, headers: { ...h, "content-type": "image/png" }, payload: png });
@@ -225,7 +232,7 @@ describe("cabang & Form Cepat", () => {
     const info = await app.inject({ method: "GET", url: `/v1/upload-links/${token}` });
     expect(info.statusCode).toBe(200);
     expect(info.json()).toMatchObject({ patient: "Rina A. L.", branch_name: "DrMetz Cibadak", ticket: reg.ticket, files_count: 0, max_files: MAX_QUICK_FILES });
-    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
+    const png = TEST_PNG;
     const up = await app.inject({ method: "POST", url: `/v1/upload-links/${token}/files`, headers: { "content-type": "image/png" }, payload: png });
     expect(up.statusCode, up.body).toBe(201);
     expect(up.json()).toEqual({ files_count: 1, max_files: MAX_QUICK_FILES });

@@ -97,6 +97,7 @@ Migrasi baru: tambah `packages/db/migrations-d1/NNNN_nama.sql`, uji lokal, lalu 
 | `API_PUBLIC_URL` | | ✔ | ✔ | `vars` di `wrangler.jsonc`: URL API yang dijangkau browser (foto dan logo klinik di web dan console) |
 | `PATIENT_WEB_URL` | | | ✔ | URL web pasien, untuk tautan undangan WhatsApp |
 | `PLATFORM_HOSTS` | | ✔ | | Host platform yang bukan domain klinik |
+| `DEFAULT_CLINIC_SLUG` | | ✔ | | `vars` di `apps/web/wrangler.jsonc`: klinik yang dibuka di alamat utama web (`/` dialihkan ke `/c/<slug>`). Sengaja **kosong** di repo: selama kosong, atau slug tidak ditemukan API, `/` menampilkan beranda AEVIA netral (status 200, tanpa data klinik). Pemilik mengisinya setelah klinik dibuat di console dan `/v1/clinics/<slug>/public` menjawab 200, lalu deploy ulang web. Isi lewat `wrangler.jsonc` dan commit (PR), **jangan lewat dasbor Cloudflare**: setiap deploy dari main menimpa var dasbor dengan nilai di `wrangler.jsonc` |
 
 Rahasia jangan di-commit; `.env.example` hanya contoh untuk dev lokal. Web dan console tidak butuh `JWT_SECRET`: token sesi dipegang cookie httpOnly (`sid_<slug>` web, `ssid` konsol) dan diverifikasi API.
 

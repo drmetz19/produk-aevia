@@ -15,7 +15,7 @@ import {
   QUICK_FILE_TYPES,
   QUICK_SERVICE_LABELS,
   quickTicket,
-  sniffQuickFile,
+  checkQuickFile,
   type QuickFile,
   type StaffQuickIntake,
   type PublicBranch,
@@ -340,8 +340,13 @@ export async function staffQuickIntake(c: StaffCtx, body: StaffQuickIntake) {
 export async function attachQuickFile(c: StaffCtx & { storage: StorageProvider }, id: string, data: Uint8Array): Promise<QuickFile> {
   if (!data.length) throw new AuthError(400, "empty_file", "Berkas kosong. Silakan pilih berkas lain.");
   if (data.length > MAX_QUICK_FILE_BYTES) throw new AuthError(413, "file_too_large", "Ukuran berkas melebihi 10 MB. Silakan pilih berkas yang lebih kecil.");
-  const mime = sniffQuickFile(data);
-  if (!mime) throw new AuthError(415, "unsupported_type", "Format berkas belum didukung. Gunakan JPG, PNG, WebP, atau PDF.");
+  const check = checkQuickFile(data);
+  if (!check.ok) {
+    if (check.reason === "empty") throw new AuthError(400, "empty_file", "Berkas kosong. Silakan pilih berkas lain.");
+    if (check.reason === "unsupported") throw new AuthError(415, "unsupported_type", "Format berkas belum didukung. Gunakan JPG, PNG, WebP, atau PDF.");
+    throw new AuthError(422, "corrupt_file", "Berkas tampak rusak atau tidak lengkap. Coba simpan ulang atau ambil ulang fotonya, lalu unggah lagi.");
+  }
+  const mime = check.type;
   const fileId = randomUUID();
   const key = `${c.clinicId}/form-cepat/${id}/${fileId}.${QUICK_FILE_TYPES[mime]}`;
   return c.db.withTenant(c.clinicId, async (tx) => {

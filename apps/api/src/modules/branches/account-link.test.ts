@@ -3,13 +3,14 @@ import { sql } from "drizzle-orm";
 import { createDb, seed, type Db } from "@aevia/db";
 import type { MailMessage } from "../auth/otp-sender";
 import { buildApp } from "../../app";
+import { TEST_PNG } from "../../testing/files";
 
 // Staf menautkan kunjungan (mis. walk-in/anonim) ke akun pasien klinik yang sama. Menautkan TIDAK membagikan hasil.
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
 const clock = new Date("2026-12-20T03:00:00Z");
 const sent: { email: string; code: string }[] = [];
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const PNG = TEST_PNG;
 
 beforeAll(async () => {
   db = await createDb();

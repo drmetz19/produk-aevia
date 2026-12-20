@@ -136,13 +136,112 @@ export const recommendationTemplatesSchema = z.object({ items: z.array(recItem).
 export const recommendationTemplatesViewSchema = z.object({ items: z.array(z.string()), is_default: z.boolean() });
 export type QuickFile = z.infer<typeof quickFileSchema>;
 
-/** Kenali jenis berkas dari magic bytes (jangan percaya header content-type). */
+/** Berkas lebih kecil dari ini tidak mungkin gambar/PDF hasil analisa yang utuh. */
+export const MIN_QUICK_FILE_BYTES = 32;
+
+export type QuickFileCheck =
+  | { ok: true; type: QuickFileType }
+  | { ok: false; reason: "empty" | "too_small" | "unsupported" | "corrupt" };
+
+const ascii = (b: Uint8Array, at: number, len: number) => (at + len <= b.length ? String.fromCharCode(...b.subarray(at, at + len)) : "");
+const u32be = (b: Uint8Array, at: number) => ((b[at]! << 24) >>> 0) + (b[at + 1]! << 16) + (b[at + 2]! << 8) + b[at + 3]!;
+const u32le = (b: Uint8Array, at: number) => ((b[at + 3]! << 24) >>> 0) + (b[at + 2]! << 16) + (b[at + 1]! << 8) + b[at]!;
+
+/*
+ * Catatan keamanan: pemeriksaan di bawah hanya memastikan struktur berkas utuh (tidak terpotong/rusak).
+ * Ini BUKAN penangkal polyglot: data setelah EOI/IEND, segmen komentar JPEG, atau isi PDF tidak dipindai
+ * untuk markup (pemindaian seperti itu mahal untuk berkas 10 MB dan bisa menolak trailer biner sah, mis.
+ * foto bergerak/MPF). Perlindungan dari berkas yang ditafsirkan sebagai HTML ada di sisi penyajian:
+ * content-type = jenis hasil deteksi di sini, `x-content-type-options: nosniff`, dan bukan dari asal halaman aplikasi.
+ */
+
+/**
+ * JPEG: SOI, lalu segmen bertanda panjang yang sah sampai SOS, lalu data gambar yang diakhiri EOI (FF D9).
+ * Byte pengisi 00/FF di antara segmen ditoleransi (seperti libjpeg). Data di dalam scan tidak pernah memuat
+ * FF D9 (FF di-"stuff" jadi FF 00), jadi FF D9 pertama setelah SOS = EOI. Data setelah EOI (trailer, mis. foto
+ * bergerak/metadata pabrikan HP) diterima apa adanya.
+ */
+function checkJpeg(b: Uint8Array): boolean {
+  let p = 2;
+  let sos = false;
+  while (p + 4 <= b.length) {
+    while (b[p] === 0x00 && p + 4 < b.length) p++; // byte pengisi 00 di antara segmen
+    if (b[p] !== 0xff) return false;
+    while (b[p + 1] === 0xff && p + 2 < b.length) p++; // byte pengisi FF
+    if (p + 4 > b.length) return false;
+    const m = b[p + 1]!;
+    if (m === 0x00 || m === 0xd8 || m === 0xd9) return false;
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { p += 2; continue; } // penanda tanpa panjang
+    const len = (b[p + 2]! << 8) | b[p + 3]!;
+    if (len < 2 || p + 2 + len > b.length) return false;
+    p += 2 + len;
+    if (m === 0xda) { sos = true; break; }
+  }
+  if (!sos) return false;
+  for (let i = p; i + 1 < b.length; i++) {
+    if (b[i] === 0xff && b[i + 1] === 0xd9) return true;
+  }
+  return false;
+}
+
+/** PNG: tanda tangan 8 byte penuh, IHDR (13 byte, lebar/tinggi > 0) di depan, rantai chunk utuh sampai IEND. */
+function checkPng(b: Uint8Array): boolean {
+  if (b.length < 8 + 25 + 12) return false;
+  if (u32be(b, 8) !== 13 || ascii(b, 12, 4) !== "IHDR" || u32be(b, 16) === 0 || u32be(b, 20) === 0) return false;
+  let p = 8;
+  while (p + 12 <= b.length) {
+    const len = u32be(b, p);
+    const type = ascii(b, p + 4, 4);
+    if (!/^[A-Za-z]{4}$/.test(type) || len > b.length - p - 12) return false;
+    p += 12 + len;
+    if (type === "IEND") return len === 0;
+  }
+  return false;
+}
+
+/**
+ * WebP: ukuran RIFF mencakup minimal "WEBP" + satu kepala chunk dan tidak melebihi panjang berkas
+ * (byte tambahan setelah RIFF ditoleransi seperti libwebp), dan chunk pertama VP8/VP8L/VP8X.
+ */
+function checkWebp(b: Uint8Array): boolean {
+  if (b.length < 20) return false;
+  const riffEnd = u32le(b, 4) + 8;
+  return riffEnd >= 20 && riffEnd <= b.length && ["VP8 ", "VP8L", "VP8X"].includes(ascii(b, 12, 4));
+}
+
+/** Jendela akhir tempat %%EOF dicari. Banyak pembaca PDF (mis. pdf.js, Poppler) menoleransi sampah setelah %%EOF. */
+export const PDF_EOF_WINDOW = 64 * 1024;
+
+/** PDF: diawali %PDF- dan memuat %%EOF di 64 KB terakhir. */
+function checkPdf(b: Uint8Array): boolean {
+  const tail = b.subarray(Math.max(0, b.length - PDF_EOF_WINDOW));
+  for (let i = tail.length - 5; i >= 0; i--) {
+    if (tail[i] === 0x25 && tail[i + 1] === 0x25 && tail[i + 2] === 0x45 && tail[i + 3] === 0x4f && tail[i + 4] === 0x46) return true;
+  }
+  return false;
+}
+
+/**
+ * Kenali jenis berkas dari isinya (jangan percaya header content-type), lalu cek strukturnya secara ringan:
+ * cukup membaca byte (tanpa dekoder), jadi tetap jalan di Cloudflare Workers.
+ */
+export function checkQuickFile(b: Uint8Array): QuickFileCheck {
+  if (!b.length) return { ok: false, reason: "empty" };
+  let type: QuickFileType | null = null;
+  let valid = false;
+  if (ascii(b, 0, 5) === "%PDF-") [type, valid] = ["application/pdf", checkPdf(b)];
+  else if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) [type, valid] = ["image/jpeg", checkJpeg(b)];
+  else if (b[0] === 0x89 && ascii(b, 1, 7) === "PNG\r\n\x1a\n") [type, valid] = ["image/png", checkPng(b)];
+  else if (ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 4) === "WEBP") [type, valid] = ["image/webp", checkWebp(b)];
+  if (!type) return { ok: false, reason: "unsupported" };
+  if (b.length < MIN_QUICK_FILE_BYTES) return { ok: false, reason: "too_small" };
+  return valid ? { ok: true, type } : { ok: false, reason: "corrupt" };
+}
+
+/** Jenis berkas yang sah, atau null bila kosong/terlalu kecil/tidak didukung/rusak. */
 export function sniffQuickFile(b: Uint8Array): QuickFileType | null {
-  if (b.length >= 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d) return "application/pdf";
-  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
-  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
-  if (b.length >= 12 && String.fromCharCode(b[0]!, b[1]!, b[2]!, b[3]!) === "RIFF" && String.fromCharCode(b[8]!, b[9]!, b[10]!, b[11]!) === "WEBP") return "image/webp";
-  return null;
+  const r = checkQuickFile(b);
+  return r.ok ? r.type : null;
 }
 
 export const staffQuickRegistrationSchema = z.object({

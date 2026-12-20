@@ -11,7 +11,9 @@
   "vars": {
     "API_URL": "https://aevia-api.GANTI.workers.dev",
     "API_PUBLIC_URL": "https://api.aevia.biz.id",
-    "PLATFORM_HOSTS": "aevia.biz.id,aevia-web.GANTI.workers.dev,localhost"
+    "PLATFORM_HOSTS": "aevia.biz.id,aevia-web.GANTI.workers.dev,localhost",
+    // Klinik yang dibuka di alamat utama (/). Kosong = beranda AEVIA netral. Isi slug setelah klinik dibuat di console.
+    "DEFAULT_CLINIC_SLUG": ""
   },
   "observability": { "enabled": true }
 }
