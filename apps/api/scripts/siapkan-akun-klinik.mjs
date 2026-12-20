@@ -10,6 +10,8 @@
  *
  * Jalankan dari folder apps/api (wrangler sudah login):
  *   node scripts/siapkan-akun-klinik.mjs --email admin@contoh.id --remote
+ * Satu password yang Anda ketik sendiri untuk semua akun (tidak tampil di layar):
+ *   node scripts/siapkan-akun-klinik.mjs --email admin@contoh.id --remote --satu-password
  * Uji di D1 lokal dulu:
  *   node scripts/siapkan-akun-klinik.mjs --email admin@contoh.id --local [--persist-to <folder>]
  */
@@ -20,6 +22,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { DEFAULT_SKIN_PARAMETERS } from "../../../packages/core/src/clinical.ts";
+import { PASSWORD_MIN } from "../../../packages/core/src/auth.ts";
 
 // Klinik yang dibuat: entitas usaha terpisah (data, staf, dan halaman /c/<slug> masing-masing).
 const CLINICS = [
@@ -44,18 +47,55 @@ function newPassword() {
   return Array.from(b, (x) => abc[x % abc.length]).join("");
 }
 
+/** Baca teks tanpa menampilkannya di layar (mode mentah terminal). */
+function askHidden(label) {
+  return new Promise((resolve) => {
+    const stdin = process.stdin;
+    process.stdout.write(label);
+    if (!stdin.isTTY) { console.error("\nJalankan dari terminal agar password bisa diketik."); process.exit(1); }
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding("utf8");
+    let v = "";
+    const onData = (chunk) => {
+      for (const ch of chunk) {
+        if (ch === "\r" || ch === "\n") {
+          stdin.setRawMode(false); stdin.pause(); stdin.off("data", onData);
+          process.stdout.write("\n");
+          return resolve(v);
+        }
+        if (ch === "\u0003") { stdin.setRawMode(false); process.stdout.write("\n"); process.exit(130); }
+        if (ch === "\u007f" || ch === "\b") { v = v.slice(0, -1); continue; }
+        v += ch;
+      }
+    };
+    stdin.on("data", onData);
+  });
+}
+
 const args = process.argv.slice(2);
 const arg = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
 const email = (arg("--email") ?? "").trim().toLowerCase();
 const remote = args.includes("--remote");
 const local = args.includes("--local");
 const persistTo = arg("--persist-to");
+const samePassword = args.includes("--satu-password");
 if (!/^[^\s@+]+@[^\s@]+\.[^\s@]+$/.test(email) || remote === local) {
   console.error("Pakai: node scripts/siapkan-akun-klinik.mjs --email <email-admin-super> (--remote | --local [--persist-to <folder>])");
   console.error("Email tanpa tanda + (alamat admin klinik dibentuk dari email ini: nama+drmetz@domain).");
   process.exit(1);
 }
 const [user, domain] = email.split("@");
+let shared = null;
+if (samePassword) {
+  // Satu password untuk semua akun, diketik pemilik (tidak tampil, tidak masuk riwayat shell). Aturan sama dengan aplikasi.
+  shared = process.env.AEVIA_PASSWORD_UJI ?? (await askHidden(`Password untuk semua akun (minimal ${PASSWORD_MIN} karakter): `));
+  const again = process.env.AEVIA_PASSWORD_UJI ?? (await askHidden("Ulangi password: "));
+  if (shared !== again) { console.error("Password tidak sama. Tidak ada yang diubah."); process.exit(1); }
+  if (shared.length < PASSWORD_MIN) { console.error(`Password minimal ${PASSWORD_MIN} karakter (aturan aplikasi). Tidak ada yang diubah.`); process.exit(1); }
+  if (shared.trim().toLowerCase() === email) { console.error("Password tidak boleh sama dengan email. Tidak ada yang diubah."); process.exit(1); }
+}
+const pick = () => shared ?? newPassword();
 const where = remote ? ["--remote"] : ["--local", ...(persistTo ? ["--persist-to", persistTo] : [])];
 
 function d1(sqlOrFile, isFile = false) {
@@ -87,7 +127,7 @@ const accounts = [];
 // 2. Admin super + password baru.
 const adminId = existingAdmin?.id ?? randomUUID();
 if (!existingAdmin) sql.push(`INSERT INTO platform_admins (id, email, name, created_at) VALUES (${q(adminId)}, ${q(email)}, 'Admin AEVIA', ${now});`);
-const adminPw = newPassword();
+const adminPw = pick();
 sql.push(
   `INSERT INTO staff_credentials (email, password_hash, failed_attempts, locked_until, updated_at) VALUES (${q(email)}, ${q(await hashPassword(adminPw))}, 0, NULL, ${now})` +
     ` ON CONFLICT(email) DO UPDATE SET password_hash = excluded.password_hash, failed_attempts = 0, locked_until = NULL, updated_at = excluded.updated_at;`,
@@ -100,7 +140,7 @@ for (const c of CLINICS) {
   if (slugs.has(c.slug)) { skipped.push(`klinik /c/${c.slug} sudah ada`); continue; }
   const adminEmail = `${user}+${c.tag}@${domain}`;
   if (staffEmails.has(adminEmail)) { skipped.push(`email ${adminEmail} sudah dipakai`); continue; }
-  const clinicId = randomUUID(), staffId = randomUUID(), pw = newPassword();
+  const clinicId = randomUUID(), staffId = randomUUID(), pw = pick();
   const adminName = `Admin ${c.name}`;
   sql.push(
     `INSERT INTO clinics (id, slug, name, brand_mode, colors, created_at) VALUES (${q(clinicId)}, ${q(c.slug)}, ${q(c.name)}, 'cobrand', '{}', ${now});`,
@@ -137,6 +177,7 @@ chmodSync(out, 0o600);
 
 console.log("\n" + text);
 if (skipped.length) console.log("Dilewati (tidak diubah): " + skipped.join("; "));
+console.log("Semua klinik di database: " + rows("SELECT slug FROM clinics ORDER BY slug").map((r) => r.slug).join(", "));
 console.log("Klinik dan admin di database:");
 for (const r of check) console.log(`  /c/${r.slug}  ${r.name}  ${r.email}`);
 console.log(`Password tersimpan: ${creds}/${accounts.length}. Salinan akun ditambahkan ke ${out} (hanya bisa dibaca Anda; bila dijalankan ulang, pakai catatan paling bawah).`);
