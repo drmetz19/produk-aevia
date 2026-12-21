@@ -33,6 +33,10 @@ export function PasswordLoginForm({ ended, ke }: { ended: boolean; ke?: string }
         <Link href="/lupa-password" className={authLink}>Lupa atau belum punya password?</Link>
         <Link href="/masuk/kode" className={`${authLink} text-body`}>Masuk dengan kode email</Link>
       </div>
+      <div className="flex flex-col border-t border-line pt-3">
+        <Link href="/daftar" className={authLink}>Belum punya akun klinik? Daftar</Link>
+        <Link href="/gabung" className={`${authLink} text-body`}>Punya kode undangan klinik?</Link>
+      </div>
     </div>
   );
 }

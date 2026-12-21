@@ -10,16 +10,38 @@ export async function listTeam(c: Ctx) {
   return c.db.withTenant(c.clinicId, async (tx) => (await tx.select().from(staff).where(eq(staff.clinicId, c.clinicId)).orderBy(asc(staff.createdAt))).map(view));
 }
 
-/** Email staf unik di seluruh platform (satu login per email), jadi cek dilakukan dengan koneksi pemilik. */
-export async function inviteStaff(c: Ctx, body: { email: string; name: string; role: "professional" | "clinic_admin" }) {
-  const [a] = await c.db.db.select({ id: staff.id }).from(staff).where(eq(staff.email, body.email));
-  const [b] = await c.db.db.select({ id: platformAdmins.id }).from(platformAdmins).where(eq(platformAdmins.email, body.email));
-  if (a || b) throw new AuthError(409, "email_taken", "Email ini sudah terdaftar sebagai staf. Gunakan email lain.");
-  return c.db.withTenant(c.clinicId, async (tx) => {
-    const [row] = await tx.insert(staff).values({ clinicId: c.clinicId, email: body.email, name: body.name, role: body.role, createdAt: c.now }).returning();
-    await writeAudit(tx, { clinicId: c.clinicId, actorType: "staff", actorId: c.actorId, entity: "staff", entityId: row!.id, action: "staff.invite", before: null, after: { email: body.email, name: body.name, role: body.role }, at: c.now });
+/** Email staf unik di seluruh platform (satu login per email; staf dan admin platform), jadi cek dilakukan dengan koneksi pemilik. */
+export async function assertStaffEmailFree(db: Db, email: string, message = "Email ini sudah terdaftar sebagai staf. Gunakan email lain.") {
+  const [a] = await db.db.select({ id: staff.id }).from(staff).where(eq(staff.email, email));
+  const [b] = await db.db.select({ id: platformAdmins.id }).from(platformAdmins).where(eq(platformAdmins.email, email));
+  if (a || b) throw new AuthError(409, "email_taken", message);
+}
+
+export type StaffAdder = { type: "staff"; id: string } | { type: "system"; via: "join_code"; codeCreatedBy: string | null };
+export type NewStaff = { email: string; name: string; role: "professional" | "clinic_admin" };
+
+/** Tambah staf aktif ke klinik + audit `staff.invite`. Dipakai undangan admin dan kode undangan (pemanggil sudah cek email). */
+export async function addStaffMember(db: Db, clinicId: string, now: Date, body: NewStaff, by: StaffAdder) {
+  return db.withTenant(clinicId, async (tx) => {
+    const [row] = await tx.insert(staff).values({ clinicId, email: body.email, name: body.name, role: body.role, createdAt: now }).returning();
+    await writeAudit(tx, {
+      clinicId,
+      actorType: by.type,
+      actorId: by.type === "staff" ? by.id : null,
+      entity: "staff",
+      entityId: row!.id,
+      action: "staff.invite",
+      before: null,
+      after: { email: body.email, name: body.name, role: body.role, ...(by.type === "system" ? { via: by.via, code_created_by: by.codeCreatedBy } : {}) },
+      at: now,
+    });
     return view(row!);
   });
+}
+
+export async function inviteStaff(c: Ctx, body: NewStaff) {
+  await assertStaffEmailFree(c.db, body.email);
+  return addStaffMember(c.db, c.clinicId, c.now, body, { type: "staff", id: c.actorId });
 }
 
 export async function setStaffActive(c: Ctx, id: string, active: boolean) {

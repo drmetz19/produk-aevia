@@ -63,13 +63,15 @@ export interface AppDeps {
   swaggerUi?: boolean;
   /** Batas waktu pemuatan plugin Fastify (ms). Worker memakai 0 (tanpa batas): jam di Workers tidak berjalan selama CPU sibuk. */
   pluginTimeout?: number;
+  /** Pendaftaran klinik mandiri. Default: env SELF_SIGNUP === "on" (dibaca tiap permintaan); tanpa var → mati. */
+  selfSignup?: boolean;
   /** Migrasi data saat start (enkripsi ulang rahasia webhook lama). Worker mematikannya: tidak boleh ada I/O sebelum permintaan pertama. */
 }
 
 const isTestEnv = () => process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
 
 /** Dipakai server lokal dan (nanti) Vercel Function: tidak membuka port di sini. */
-export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog, swaggerUi: withSwaggerUi = true, pluginTimeout }: AppDeps) {
+export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog, swaggerUi: withSwaggerUi = true, pluginTimeout, selfSignup }: AppDeps) {
   const ctx = { db, secret: resolveSecret(jwtSecret), sender: otpSender, now, consoleUrl: consoleUrl ?? consoleUrlFromEnv() };
   const encKey = encryptionKey ?? resolveEncryptionKey();
   const provider = llmProvider ?? (anthropicApiKey && !isTestEnv() ? new ClaudeProvider(anthropicApiKey) : undefined);
@@ -159,7 +161,7 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
   await app.register(branchRoutes, { ctx, storage: files });
   await app.register(clinicalRoutes, { ctx, storage: files });
   await app.register(planRoutes, { ctx, llm });
-  await app.register(settingsRoutes, { ctx, storage: files, llmAvailable: () => Boolean(provider || anthropicApiKey) });
+  await app.register(settingsRoutes, { ctx, storage: files, llmAvailable: () => Boolean(provider || anthropicApiKey), selfSignup: () => selfSignup ?? process.env.SELF_SIGNUP === "on" });
   await app.register(progressRoutes, { ctx });
   await app.register(integrationRoutes, { ctx, fetchFn, rateLimit, cronSecret, encryptionKey: encKey });
 

@@ -1,11 +1,12 @@
 import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 import type { z } from "zod";
 import { DEFAULT_SKIN_PARAMETERS } from "@aevia/core";
-import { auditLogs, clinicSettings, clinics, platformAdmins, staff, writeAudit, type Db } from "@aevia/db";
+import { auditLogs, clinicSettings, clinics, staff, writeAudit, type Db } from "@aevia/db";
 import type { createClinicSchema } from "@aevia/core";
 import { AuthError } from "../auth/otp";
 import type { StorageProvider } from "../../storage";
 import { assetPath } from "./brand";
+import { assertStaffEmailFree } from "./team";
 
 type Ctx = { db: Db; adminId: string; now: Date };
 const clinicView = (c: typeof clinics.$inferSelect) => ({
@@ -23,35 +24,61 @@ export async function listClinics(db: Db) {
   return (await db.db.select().from(clinics).orderBy(asc(clinics.createdAt))).map(clinicView);
 }
 
-/** Buat klinik + admin pertama + parameter kulit default. Slug langsung dapat dibuka di web (halaman membaca langsung dari API). */
-export async function createClinic(c: Ctx, body: z.infer<typeof createClinicSchema>) {
-  const [slugTaken] = await c.db.db.select({ id: clinics.id }).from(clinics).where(eq(clinics.slug, body.slug));
+/** Siapa yang membuat klinik: admin platform (Admin → Klinik) atau sistem atas pendaftaran mandiri. */
+export type ClinicCreator = { type: "staff"; id: string } | { type: "system"; via: "self_signup" };
+export interface NewClinic {
+  slug: string;
+  name: string;
+  brandMode: "cobrand" | "whitelabel";
+  adminEmail: string;
+  adminName: string;
+}
+
+/**
+ * Buat klinik + admin pertama + parameter kulit default + audit `clinic.create`. Dipakai admin platform dan pendaftaran
+ * mandiri. Slug langsung dapat dibuka di web (halaman membaca langsung dari API). Email unik di seluruh platform.
+ */
+export async function insertClinicWithAdmin(db: Db, now: Date, n: NewClinic, by: ClinicCreator) {
+  const [slugTaken] = await db.db.select({ id: clinics.id }).from(clinics).where(eq(clinics.slug, n.slug));
   if (slugTaken) throw new AuthError(409, "slug_taken", "Alamat klinik ini sudah dipakai. Pilih yang lain.");
-  const [a] = await c.db.db.select({ id: staff.id }).from(staff).where(eq(staff.email, body.admin_email));
-  const [b] = await c.db.db.select({ id: platformAdmins.id }).from(platformAdmins).where(eq(platformAdmins.email, body.admin_email));
-  if (a || b) throw new AuthError(409, "email_taken", "Email admin ini sudah terdaftar sebagai staf. Gunakan email lain.");
-  const adminName = body.admin_name ?? `Admin ${body.name}`;
+  await assertStaffEmailFree(db, n.adminEmail, "Email admin ini sudah terdaftar sebagai staf. Gunakan email lain.");
   // klinik baru + admin pertama + parameter kulit + audit ditulis sekaligus dalam satu batch D1 (atomik); id dibuat lebih dulu.
-  const d = c.db.db;
+  const d = db.db;
   const clinicId = crypto.randomUUID();
   const adminId = crypto.randomUUID();
   const [inserted] = await d.batch([
-    d.insert(clinics).values({ id: clinicId, slug: body.slug, name: body.name, brandMode: body.brand_mode, createdAt: c.now }).returning(),
-    d.insert(staff).values({ id: adminId, clinicId, email: body.admin_email, name: adminName, role: "clinic_admin", createdAt: c.now }),
+    d.insert(clinics).values({ id: clinicId, slug: n.slug, name: n.name, brandMode: n.brandMode, createdAt: now }).returning(),
+    d.insert(staff).values({ id: adminId, clinicId, email: n.adminEmail, name: n.adminName, role: "clinic_admin", createdAt: now }),
     d.insert(clinicSettings).values({ clinicId, key: "skin_parameters", value: DEFAULT_SKIN_PARAMETERS }),
     d.insert(auditLogs).values({
       clinicId,
-      actorType: "staff",
-      actorId: c.adminId,
+      actorType: by.type,
+      actorId: by.type === "staff" ? by.id : null,
       entity: "clinic",
       entityId: clinicId,
       action: "clinic.create",
       before: null,
-      after: { slug: body.slug, name: body.name, brand_mode: body.brand_mode, first_admin: { id: adminId, email: body.admin_email } },
-      at: c.now,
+      after: {
+        slug: n.slug,
+        name: n.name,
+        brand_mode: n.brandMode,
+        first_admin: { id: adminId, email: n.adminEmail },
+        ...(by.type === "system" ? { via: by.via } : {}),
+      },
+      at: now,
     }),
   ]);
   return clinicView(inserted[0]!);
+}
+
+/** Admin platform membuat klinik + admin pertama. */
+export async function createClinic(c: Ctx, body: z.infer<typeof createClinicSchema>) {
+  return insertClinicWithAdmin(
+    c.db,
+    c.now,
+    { slug: body.slug, name: body.name, brandMode: body.brand_mode, adminEmail: body.admin_email, adminName: body.admin_name ?? `Admin ${body.name}` },
+    { type: "staff", id: c.adminId },
+  );
 }
 
 export async function verifyDomain(c: Ctx, clinicId: string, verified: boolean) {

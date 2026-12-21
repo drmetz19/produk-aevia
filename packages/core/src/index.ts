@@ -15,3 +15,4 @@ export * from "./crm";
 export * from "./llm";
 export * from "./intake";
 export * from "./branch";
+export * from "./signup";

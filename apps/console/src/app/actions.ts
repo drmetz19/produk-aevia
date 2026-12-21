@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 const API_URL = process.env.API_URL ?? "http://localhost:4000";
@@ -133,4 +133,70 @@ export async function acceptRequestAction(_p: AcceptState, fd: FormData): Promis
     return { error: b.message ?? GENERIC };
   }
   redirect(`/pasien/${patientId}?info=diterima`);
+}
+
+// ---- Pendaftaran mandiri (tanpa login) ----
+
+/** POST publik ke API dengan IP pengunjung diteruskan (pembatas laju per pengunjung; lihat CLIENT_IP_SECRET di docs/deploy.md). */
+async function publicPost(path: string, body: unknown) {
+  const h = await headers();
+  const ip = (h.get("cf-connecting-ip") ?? h.get("x-forwarded-for") ?? h.get("x-real-ip") ?? "").split(",")[0]!.trim();
+  try {
+    const res = await fetch(`${API_URL}${path}`, {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        "content-type": "application/json",
+        ...(ip && process.env.CLIENT_IP_SECRET ? { "x-aevia-client-ip": ip, "x-aevia-client-ip-secret": process.env.CLIENT_IP_SECRET } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown> & { message?: string; details?: { problems?: string[] } };
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: { message: GENERIC } as Record<string, unknown> & { message?: string; details?: { problems?: string[] } } };
+  }
+}
+
+export interface SignupState {
+  values?: { clinic_name: string; slug: string; name: string; email: string };
+  error?: string;
+  problems?: string[];
+  closed?: boolean;
+  done?: { slug: string; name: string; email: string; message: string };
+}
+
+export async function signupClinicAction(_p: SignupState, fd: FormData): Promise<SignupState> {
+  const values = {
+    clinic_name: String(fd.get("clinic_name") ?? "").trim(),
+    slug: String(fd.get("slug") ?? "").trim().toLowerCase(),
+    name: String(fd.get("name") ?? "").trim(),
+    email: String(fd.get("email") ?? "").trim().toLowerCase(),
+  };
+  if (!values.clinic_name || !values.slug || !values.name || !values.email) return { values, error: "Ada bagian yang belum terisi." };
+  const website = String(fd.get("website") ?? "");
+  const r = await publicPost("/v1/public/clinic-signup", { ...values, ...(website ? { website } : {}) });
+  if (r.status === 404) return { closed: true };
+  if (!r.ok) return { values, error: String(r.data.message ?? GENERIC), problems: r.data.details?.problems };
+  return { done: { slug: String(r.data.slug), name: String(r.data.name), email: values.email, message: String(r.data.message) } };
+}
+
+export interface JoinState {
+  values?: { code: string; name: string; email: string };
+  error?: string;
+  problems?: string[];
+  done?: { clinic_name: string; email: string; message: string };
+}
+
+export async function joinClinicAction(_p: JoinState, fd: FormData): Promise<JoinState> {
+  const values = {
+    code: String(fd.get("code") ?? "").trim(),
+    name: String(fd.get("name") ?? "").trim(),
+    email: String(fd.get("email") ?? "").trim().toLowerCase(),
+  };
+  if (!values.code || !values.name || !values.email) return { values, error: "Ada bagian yang belum terisi." };
+  const website = String(fd.get("website") ?? "");
+  const r = await publicPost("/v1/public/staff-join", { ...values, ...(website ? { website } : {}) });
+  if (!r.ok) return { values, error: String(r.data.message ?? GENERIC), problems: r.data.details?.problems };
+  return { done: { clinic_name: String(r.data.clinic_name), email: values.email, message: String(r.data.message) } };
 }

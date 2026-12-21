@@ -94,6 +94,7 @@ Migrasi baru: tambah `packages/db/migrations-d1/NNNN_nama.sql`, uji lokal, lalu 
 | `CONSOLE_URL` | ✔ | | | URL console untuk tautan atur password staf |
 | `ANTHROPIC_API_KEY` | ✔ | | | Opsional. Tanpa ini mode LLM tidak bisa dinyalakan; Sovia memakai skrip |
 | `ANTHROPIC_MODEL` | ✔ | | | Opsional. Default `claude-sonnet-5-5` |
+| `SELF_SIGNUP` | ✔ | | | `vars` di `apps/api/wrangler.jsonc`: `"on"` membuka pendaftaran klinik mandiri (console `/daftar`). Tanpa var atau nilai lain: mati (`POST /v1/public/clinic-signup` 404, `/daftar` menampilkan "Pendaftaran belum dibuka") |
 | `CLIENT_IP_SECRET` | ✔ | ✔ | ✔ | Disarankan. Rahasia SAMA di api, web, console (`wrangler secret put CLIENT_IP_SECRET` di tiap Worker; buat: `openssl rand -hex 32`). Lihat bagian "Pembatas laju Form Cepat" |
 | `API_URL` | | ✔ | ✔ | `vars` di `wrangler.jsonc`: URL Worker API |
 | `API_PUBLIC_URL` | | ✔ | ✔ | `vars` di `wrangler.jsonc`: URL API yang dijangkau browser (foto dan logo klinik di web dan console) |
@@ -176,3 +177,14 @@ Staf dan admin platform masuk dengan **email + password** di console (`/masuk`).
 4. 5 kali salah password: akun terkunci 15 menit. Login kode email (`/masuk/kode`) tetap tersedia sebagai cadangan.
 
 Hash password (scrypt) disimpan di tabel `staff_credentials`, terpisah dari `staff`. Pasien masuk dengan kode OTP.
+
+## Akun mandiri: daftar klinik dan gabung dengan kode
+
+Dua jalan membuat akun staf tanpa admin platform (keduanya ditautkan dari `/masuk`):
+
+1. **Daftar klinik** (`/daftar` → `POST /v1/public/clinic-signup`, hanya bila `SELF_SIGNUP` = `"on"`): nama klinik, alamat (slug), nama, email. Klinik langsung aktif (mode co-brand) dengan pendaftar sebagai admin klinik, parameter kulit bawaan, dan audit `clinic.create` (`actor_type` system, `via: self_signup`). Akun belum punya password sampai link atur password (72 jam) di email dipakai, jadi link itu sekaligus verifikasi email. Slug cadangan (admin, api, console, www, aevia, aevia-*, masuk, daftar, gabung, demo, dll.) ditolak.
+2. **Gabung dengan kode** (`/gabung` → `POST /v1/public/staff-join`): admin klinik membuat kode di Pengaturan → Staf (peran, masa berlaku 1–30 hari, batas 1–100 pemakaian). Kode 10 karakter tampil sekali; yang disimpan hanya HMAC-nya (`clinic_settings` key `staff_join_code`). Satu kode per klinik: buat baru = kode lama gugur; bisa dicabut. Kode salah, kedaluwarsa, habis, atau dicabut dijawab sama (400 `join_code_invalid`).
+
+Pembatas laju (memori isolate Worker, pagar kasar; per pengunjung hanya bila `CLIENT_IP_SECRET` terisi di api dan console): daftar maks. 3 klinik dan 10 percobaan per IP per jam (percobaan yang gagal tetap dihitung, untuk membatasi penelusuran email); gabung 10 percobaan per IP dan 20 per kode per jam. Tanpa `CLIENT_IP_SECRET` batas IP dilonggarkan (20 klinik / 60 percobaan per jam untuk semua pengunjung bersama). Isian tersembunyi `website` (honeypot) yang terisi ditolak dengan galat umum.
+
+Menutup pendaftaran: ubah `SELF_SIGNUP` menjadi `"off"` di `apps/api/wrangler.jsonc` lalu rilis API. Klinik yang mendaftar sendiri bisa dicari di audit: `action = 'clinic.create'` dengan `after` berisi `"via":"self_signup"`.

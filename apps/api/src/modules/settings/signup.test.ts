@@ -1,0 +1,274 @@
+import type { MailMessage } from "../auth/otp-sender";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
+import { createDb, seed, type Db } from "@aevia/db";
+import { buildApp } from "../../app";
+
+let db: Db;
+let app: Awaited<ReturnType<typeof buildApp>>;
+let appOff: Awaited<ReturnType<typeof buildApp>>;
+let appDefault: Awaited<ReturnType<typeof buildApp>>;
+let clock = new Date("2026-12-01T03:00:00Z");
+const mail: MailMessage[] = [];
+const SECRET = "test-secret-test-secret-test-secret-123";
+const IP_SECRET = "rahasia-ip-uji-rahasia-ip-uji";
+
+beforeAll(async () => {
+  db = await createDb();
+  await db.migrate();
+  await seed(db);
+  const base = { db, jwtSecret: SECRET, now: () => clock, consoleUrl: "http://console.test", otpSender: { send: async (m: MailMessage) => void mail.push(m) } };
+  app = await buildApp({ ...base, selfSignup: true });
+  appOff = await buildApp({ ...base, selfSignup: false });
+  appDefault = await buildApp(base);
+});
+afterAll(async () => {
+  await app.close();
+  await appOff.close();
+  await appDefault.close();
+  await db.close();
+});
+
+let ipSeq = 0;
+/** Tiap permintaan memakai IP tepercaya berbeda (kecuali diberikan) supaya pembatas laju tidak saling memengaruhi. */
+async function withIpSecret<T>(fn: () => Promise<T>): Promise<T> {
+  const was = process.env.CLIENT_IP_SECRET;
+  process.env.CLIENT_IP_SECRET = IP_SECRET;
+  try {
+    return await fn();
+  } finally {
+    if (was === undefined) delete process.env.CLIENT_IP_SECRET;
+    else process.env.CLIENT_IP_SECRET = was;
+  }
+}
+const ipHeaders = (ip = `203.0.113.${++ipSeq}`) => ({ "x-aevia-client-ip": ip, "x-aevia-client-ip-secret": IP_SECRET });
+const signupReq = (payload: object, ip?: string, a = app) => withIpSecret(() => a.inject({ method: "POST", url: "/v1/public/clinic-signup", payload, headers: ipHeaders(ip) }));
+const joinReq = (payload: object, ip?: string) => withIpSecret(() => app.inject({ method: "POST", url: "/v1/public/staff-join", payload, headers: ipHeaders(ip) }));
+const signupBody = (slug: string, email: string, extra: object = {}) => ({ clinic_name: `Klinik ${slug}`, slug, name: "Dr. Pendaftar", email, ...extra });
+
+const linkFor = (email: string) => [...mail].reverse().find((m) => m.email === email && m.purpose === "password_set")?.link;
+async function setPassword(email: string) {
+  const link = linkFor(email);
+  expect(link).toMatch(/^http:\/\/console\.test\/atur-password\?token=/);
+  const token = new URL(link!).searchParams.get("token")!;
+  const r = await app.inject({ method: "POST", url: "/v1/staff/auth/password/set", payload: { token, password: "Rahasia-Kuat-2026" } });
+  expect(r.statusCode).toBe(200);
+  return r.json().token as string;
+}
+const call = (method: "GET" | "POST" | "DELETE", url: string, token: string, payload?: object) => app.inject({ method, url, payload, headers: { authorization: `Bearer ${token}` } });
+async function staffToken(email: string) {
+  await app.inject({ method: "POST", url: "/v1/staff/auth/otp", payload: { email } });
+  const code = [...mail].reverse().find((m) => m.email === email && m.code)!.code;
+  return (await app.inject({ method: "POST", url: "/v1/staff/auth/verify", payload: { email, code } })).json().token as string;
+}
+
+describe("pendaftaran klinik mandiri", () => {
+  it("sukses: klinik co-brand, admin klinik, parameter kulit, audit system/self_signup, token password; password bisa dibuat", async () => {
+    const r = await signupReq(signupBody("klinik-sinar", "Pemilik@Sinar.Test"));
+    expect(r.statusCode).toBe(201);
+    expect(r.json()).toMatchObject({ slug: "klinik-sinar", name: "Klinik klinik-sinar", email_sent: true });
+    expect(r.json().message).toMatch(/Cek email Anda/);
+
+    const [c] = await db.rows<{ id: string; brand_mode: string }>(sql`SELECT id, brand_mode FROM clinics WHERE slug = 'klinik-sinar'`);
+    expect(c!.brand_mode).toBe("cobrand");
+    const st = await db.rows<{ email: string; role: string; name: string; active: number }>(sql`SELECT email, role, name, active FROM staff WHERE clinic_id = ${c!.id}`);
+    expect(st).toEqual([{ email: "pemilik@sinar.test", role: "clinic_admin", name: "Dr. Pendaftar", active: 1 }]);
+    const settings = await db.rows<{ key: string }>(sql`SELECT key FROM clinic_settings WHERE clinic_id = ${c!.id}`);
+    expect(settings.map((s) => s.key)).toEqual(["skin_parameters"]);
+    const [audit] = await db.rows<{ action: string; actor_type: string; actor_id: string | null; after: string }>(sql`SELECT action, actor_type, actor_id, after FROM audit_logs WHERE clinic_id = ${c!.id}`);
+    expect(audit).toMatchObject({ action: "clinic.create", actor_type: "system", actor_id: null });
+    expect(JSON.parse(audit!.after)).toMatchObject({ via: "self_signup", slug: "klinik-sinar", first_admin: { email: "pemilik@sinar.test" } });
+    const tokens = await db.rows<{ purpose: string }>(sql`SELECT purpose FROM password_tokens WHERE email = 'pemilik@sinar.test'`);
+    expect(tokens).toEqual([{ purpose: "set" }]);
+    // belum ada password sampai link dipakai
+    expect((await db.rows(sql`SELECT email FROM staff_credentials WHERE email = 'pemilik@sinar.test'`)).length).toBe(0);
+
+    const session = await setPassword("pemilik@sinar.test");
+    const me = (await call("GET", "/v1/staff/me", session)).json();
+    expect(me).toMatchObject({ role: "clinic_admin", clinic_slug: "klinik-sinar" });
+    expect((await app.inject("/v1/clinics/klinik-sinar/public")).statusCode).toBe(200);
+  });
+
+  it("slug terpakai → 409 slug_taken; email terpakai (staf atau admin platform) → 409 email_taken dengan pesan admin.createClinic", async () => {
+    const slug = await signupReq(signupBody("drmetz", "baru1@contoh.test"));
+    expect(slug.statusCode).toBe(409);
+    expect(slug.json()).toMatchObject({ error: "slug_taken", message: "Alamat klinik ini sudah dipakai. Pilih yang lain." });
+    for (const email of ["admin@drmetz.test", "admin@aevia.test"]) {
+      const r = await signupReq(signupBody(`klinik-${email.length}x`, email));
+      expect(r.statusCode).toBe(409);
+      expect(r.json()).toMatchObject({ error: "email_taken", message: "Email admin ini sudah terdaftar sebagai staf. Gunakan email lain." });
+    }
+    expect((await db.rows(sql`SELECT id FROM clinics WHERE slug LIKE 'klinik-%x'`)).length).toBe(0);
+  });
+
+  it("slug cadangan dan format salah → 400 dengan pesan Indonesia", async () => {
+    for (const s of ["admin", "api", "console", "www", "aevia", "masuk", "daftar", "gabung", "berkas", "demo", "aevia-resmi", "u", "c", "Ab", "-ab-"]) {
+      const r = await signupReq(signupBody(s, `cadangan-${s}@contoh.test`));
+      expect(r.statusCode, s).toBe(400);
+    }
+    const r = await signupReq(signupBody("gabung", "x@contoh.test"));
+    expect(r.json().details.problems).toContain("Alamat klinik ini dicadangkan. Pilih yang lain.");
+  });
+
+  it("honeypot terisi → 400 generik, tidak ada klinik dibuat", async () => {
+    const r = await signupReq(signupBody("klinik-bot", "bot@contoh.test", { website: "http://spam.test" }));
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toBe("bad_request");
+    expect((await db.rows(sql`SELECT id FROM clinics WHERE slug = 'klinik-bot'`)).length).toBe(0);
+  });
+
+  it("penanda mati (atau var tidak ada) → POST 404, status open:false", async () => {
+    for (const a of [appOff, appDefault]) {
+      const r = await signupReq(signupBody("klinik-mati", "mati@contoh.test"), undefined, a);
+      expect(r.statusCode).toBe(404);
+      expect((await a.inject("/v1/public/clinic-signup")).json()).toEqual({ open: false });
+    }
+    expect((await app.inject("/v1/public/clinic-signup")).json()).toEqual({ open: true });
+    expect((await db.rows(sql`SELECT id FROM clinics WHERE slug = 'klinik-mati'`)).length).toBe(0);
+  });
+
+  it("pembatas laju: 3 klinik per IP; percobaan gagal tidak menghabiskan jatah klinik, tetapi dibatasi 10 per jam", async () => {
+    const ip = "198.51.100.10";
+    expect((await signupReq(signupBody("klinik-gagal", "admin@drmetz.test"), ip)).statusCode).toBe(409); // gagal: jatah klinik dikembalikan
+    for (let i = 1; i <= 3; i++) expect((await signupReq(signupBody(`klinik-laju-${i}`, `laju${i}@contoh.test`), ip)).statusCode).toBe(201);
+    const fourth = await signupReq(signupBody("klinik-laju-4", "laju4@contoh.test"), ip);
+    expect(fourth.statusCode).toBe(429);
+    expect(fourth.headers["retry-after"]).toBeDefined();
+    expect((await signupReq(signupBody("klinik-laju-5", "laju5@contoh.test"))).statusCode).toBe(201); // IP lain tidak terpengaruh
+
+    const ip2 = "198.51.100.11";
+    let last = 0;
+    for (let i = 0; i < 11; i++) last = (await signupReq(signupBody("drmetz", `enum${i}@contoh.test`), ip2)).statusCode;
+    expect(last).toBe(429);
+    // jam berikutnya jatah pulih
+    clock = new Date(clock.getTime() + 3600_000);
+    expect((await signupReq(signupBody("klinik-laju-6", "laju6@contoh.test"), ip)).statusCode).toBe(201);
+  });
+});
+
+describe("kode undangan staf", () => {
+  let adminA: string; // drmetz
+  let adminB: string; // demo-partner
+  beforeAll(async () => {
+    adminA = await staffToken("admin@drmetz.test");
+    adminB = await staffToken("admin@demo-partner.test");
+  });
+
+  it("hanya clinic_admin yang bisa membuat/melihat/mencabut kode", async () => {
+    const pro = await staffToken("dr.metz@drmetz.test");
+    const plat = await staffToken("admin@aevia.test");
+    for (const t of [pro, plat]) {
+      expect((await call("POST", "/v1/staff/team/join-code", t, { role: "professional" })).statusCode).toBe(403);
+      expect((await call("GET", "/v1/staff/team/join-code", t)).statusCode).toBe(403);
+      expect((await call("DELETE", "/v1/staff/team/join-code", t)).statusCode).toBe(403);
+    }
+    expect((await app.inject({ method: "POST", url: "/v1/staff/team/join-code", payload: { role: "professional" } })).statusCode).toBe(401);
+  });
+
+  it("buat → kode tampil sekali, hanya hash tersimpan; gabung sukses → staf aktif dengan peran kode, audit join_code, uses naik", async () => {
+    const r = await call("POST", "/v1/staff/team/join-code", adminA, { role: "professional", days: 7, max_uses: 2 });
+    expect(r.statusCode).toBe(201);
+    const { code, join_code } = r.json();
+    expect(code).toMatch(/^[A-Z2-9]{5}-[A-Z2-9]{5}$/);
+    expect(join_code).toMatchObject({ role: "professional", max_uses: 2, uses: 0, status: "active" });
+    const [stored] = await db.rows<{ value: string }>(sql`SELECT value FROM clinic_settings WHERE key = 'staff_join_code' AND clinic_id = (SELECT id FROM clinics WHERE slug = 'drmetz')`);
+    expect(stored!.value).not.toContain(code.replace("-", ""));
+    expect(JSON.parse(stored!.value)).toMatchObject({ role: "professional", max_uses: 2, uses: 0 });
+    expect(JSON.parse(stored!.value).hash).toMatch(/^[0-9a-f]{64}$/);
+    expect((await call("GET", "/v1/staff/team/join-code", adminA)).json()).toEqual({ join_code });
+
+    // ketik santai: huruf kecil, spasi
+    const j = await joinReq({ code: ` ${code.toLowerCase().replace("-", " ")} `, name: "Bidan Sari", email: "Sari@Contoh.Test" });
+    expect(j.statusCode).toBe(201);
+    expect(j.json()).toMatchObject({ clinic_slug: "drmetz", role: "professional", email_sent: true });
+    const [s] = await db.rows<{ id: string; role: string; active: number; clinic: string }>(sql`SELECT s.id, s.role, s.active, c.slug AS clinic FROM staff s JOIN clinics c ON c.id = s.clinic_id WHERE s.email = 'sari@contoh.test'`);
+    expect(s).toMatchObject({ role: "professional", active: 1, clinic: "drmetz" });
+    const [a] = await db.rows<{ actor_type: string; after: string }>(sql`SELECT actor_type, after FROM audit_logs WHERE entity_id = ${s!.id} AND action = 'staff.invite'`);
+    expect(a!.actor_type).toBe("system");
+    expect(JSON.parse(a!.after)).toMatchObject({ via: "join_code", role: "professional", email: "sari@contoh.test" });
+    expect((await call("GET", "/v1/staff/team/join-code", adminA)).json().join_code.uses).toBe(1);
+    const session = await setPassword("sari@contoh.test");
+    expect((await call("GET", "/v1/staff/me", session)).json()).toMatchObject({ role: "professional", clinic_slug: "drmetz" });
+
+    // email terpakai → 409, kuota tidak berkurang
+    const dup = await joinReq({ code, name: "Sari Lagi", email: "sari@contoh.test" });
+    expect(dup.statusCode).toBe(409);
+    expect(dup.json().error).toBe("email_taken");
+    expect((await call("GET", "/v1/staff/team/join-code", adminA)).json().join_code.uses).toBe(1);
+
+    // kuota habis setelah pemakaian ke-2
+    expect((await joinReq({ code, name: "Perawat Dua", email: "dua@contoh.test" })).statusCode).toBe(201);
+    const full = await joinReq({ code, name: "Perawat Tiga", email: "tiga@contoh.test" });
+    expect(full.statusCode).toBe(400);
+    expect(full.json().error).toBe("join_code_invalid");
+    expect((await call("GET", "/v1/staff/team/join-code", adminA)).json().join_code).toMatchObject({ uses: 2, status: "exhausted" });
+  });
+
+  it("kode salah → jawaban generik sama, tidak membocorkan email terdaftar", async () => {
+    const wrong = await joinReq({ code: "AAAAA-BBBBB", name: "Tamu", email: "admin@drmetz.test" });
+    expect(wrong.statusCode).toBe(400);
+    expect(wrong.json()).toMatchObject({ error: "join_code_invalid" });
+    expect((await joinReq({ code: "12", name: "Tamu", email: "x@contoh.test" })).statusCode).toBe(400);
+  });
+
+  it("kedaluwarsa → generik; buat baru menggantikan kode lama; dicabut → generik", async () => {
+    const old = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "clinic_admin", days: 1, max_uses: 5 })).json().code;
+    const fresh = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "clinic_admin", days: 1, max_uses: 5 })).json().code;
+    expect((await joinReq({ code: old, name: "Lama", email: "lama@contoh.test" })).json().error).toBe("join_code_invalid");
+
+    clock = new Date(clock.getTime() + 2 * 86_400_000);
+    // sesi staf berlaku 12 jam: masuk ulang setelah jam dimajukan
+    adminA = await staffToken("admin@drmetz.test");
+    adminB = await staffToken("admin@demo-partner.test");
+    const exp = await joinReq({ code: fresh, name: "Telat", email: "telat@contoh.test" });
+    expect(exp.statusCode).toBe(400);
+    expect(exp.json().error).toBe("join_code_invalid");
+    expect((await call("GET", "/v1/staff/team/join-code", adminA)).json().join_code.status).toBe("expired");
+
+    const live = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "clinic_admin" })).json();
+    expect(live.join_code).toMatchObject({ max_uses: 20, status: "active" });
+    expect(Date.parse(live.join_code.expires_at) - clock.getTime()).toBe(7 * 86_400_000);
+    const del = await call("DELETE", "/v1/staff/team/join-code", adminA);
+    expect(del.json()).toEqual({ join_code: null });
+    expect((await joinReq({ code: live.code, name: "Dicabut", email: "cabut@contoh.test" })).json().error).toBe("join_code_invalid");
+    const actions = (await db.rows<{ action: string }>(sql`SELECT action FROM audit_logs WHERE action LIKE 'staff.join_code.%' AND clinic_id = (SELECT id FROM clinics WHERE slug = 'drmetz')`)).map((r) => r.action);
+    expect(actions).toContain("staff.join_code.revoke");
+    expect(JSON.stringify(await db.rows(sql`SELECT after FROM audit_logs WHERE action LIKE 'staff.join_code.%'`))).not.toContain(live.code.replace("-", ""));
+  });
+
+  it("isolasi klinik: kode klinik B memasukkan ke B saja; kode B tidak mengganti kode A", async () => {
+    const a = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "professional" })).json().code;
+    const b = (await call("POST", "/v1/staff/team/join-code", adminB, { role: "clinic_admin" })).json().code;
+    expect(a).not.toBe(b);
+    const jb = await joinReq({ code: b, name: "Staf B", email: "stafb@contoh.test" });
+    expect(jb.json()).toMatchObject({ clinic_slug: "demo-partner", role: "clinic_admin" });
+    const ja = await joinReq({ code: a, name: "Staf A", email: "stafa@contoh.test" });
+    expect(ja.json()).toMatchObject({ clinic_slug: "drmetz", role: "professional" });
+    const teamA = (await call("GET", "/v1/staff/team", adminA)).json().members.map((m: { email: string }) => m.email);
+    const teamB = (await call("GET", "/v1/staff/team", adminB)).json().members.map((m: { email: string }) => m.email);
+    expect(teamA).toContain("stafa@contoh.test");
+    expect(teamA).not.toContain("stafb@contoh.test");
+    expect(teamB).toContain("stafb@contoh.test");
+    expect(teamB).not.toContain("stafa@contoh.test");
+    // B mencabut kodenya: kode A tetap berlaku
+    await call("DELETE", "/v1/staff/team/join-code", adminB);
+    expect((await call("GET", "/v1/staff/team/join-code", adminA)).json().join_code.status).toBe("active");
+  });
+
+  it("honeypot dan pembatas laju per IP", async () => {
+    const code = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "professional" })).json().code;
+    const bot = await joinReq({ code, name: "Bot", email: "bot2@contoh.test", website: "x" });
+    expect(bot.statusCode).toBe(400);
+    expect((await db.rows(sql`SELECT id FROM staff WHERE email = 'bot2@contoh.test'`)).length).toBe(0);
+    const ip = "198.51.100.20";
+    let last = 0;
+    for (let i = 0; i < 11; i++) last = (await joinReq({ code: "ZZZZZ-ZZZZZ", name: "Tebak", email: `tebak${i}@contoh.test` }, ip)).statusCode;
+    expect(last).toBe(429);
+  });
+
+  it("pembatas laju per kode (lintas IP)", async () => {
+    let last = 0;
+    for (let i = 0; i < 21; i++) last = (await joinReq({ code: "YYYYY-YYYYY", name: "Tebak", email: `kode${i}@contoh.test` })).statusCode;
+    expect(last).toBe(429);
+  });
+});

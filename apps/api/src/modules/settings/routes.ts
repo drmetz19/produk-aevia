@@ -3,6 +3,14 @@ import { z } from "zod";
 import {
   MAX_BRAND_ASSET_BYTES,
   activeBodySchema,
+  clinicSignupReceiptSchema,
+  clinicSignupSchema,
+  joinCodeCreateSchema,
+  joinCodeCreatedSchema,
+  joinCodeViewSchema,
+  signupStatusSchema,
+  staffJoinReceiptSchema,
+  staffJoinSchema,
   adminClinicListSchema,
   adminClinicSchema,
   assistantNameSchema,
@@ -36,12 +44,15 @@ import * as admin from "./admin";
 import * as brand from "./brand";
 import * as prog from "./programs";
 import * as team from "./team";
+import * as signup from "./signup";
+import { TokenBucketLimiter } from "../integrations/rate-limit";
+import { clientIp } from "../integrations/client-ip";
 import * as vouch from "./vouchers";
 
 const idParam = z.object({ id: z.uuid() });
 const slugParam = z.object({ slug: z.string().min(1).max(64) });
 
-export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: StorageProvider; llmAvailable: () => boolean }> = async (app, { ctx, storage, llmAvailable }) => {
+export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: StorageProvider; llmAvailable: () => boolean; selfSignup: () => boolean }> = async (app, { ctx, storage, llmAvailable, selfSignup }) => {
   const clinicAdmin = requireRole(ctx.secret, ctx.now, "clinic_admin");
   const platformAdmin = requireRole(ctx.secret, ctx.now, "aevia_admin");
   const sc = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({
@@ -79,6 +90,81 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Stor
       const hit = await admin.resolveDomain(ctx.db, req.query.host);
       if (!hit) throw new AuthError(404, "domain_unknown", "Domain ini belum terhubung ke klinik mana pun.");
       return hit;
+    },
+  );
+
+  // ---- Publik: pendaftaran klinik mandiri & gabung dengan kode undangan ----
+  // Pembatas laju di memori isolate (pagar kasar; lihat rate-limit.ts). IP tepercaya = diteruskan console dengan CLIENT_IP_SECRET.
+  const HOUR = 3600;
+  const limits = {
+    // setiap percobaan (termasuk 409 slug/email terpakai) dihitung: membatasi penelusuran email terdaftar
+    signupTry: new TokenBucketLimiter({ capacity: 10, perSecond: 10 / HOUR }),
+    signupTryLoose: new TokenBucketLimiter({ capacity: 60, perSecond: 60 / HOUR }),
+    // klinik yang benar-benar dibuat: 3 per IP per jam (token dikembalikan bila pendaftaran gagal)
+    signupMade: new TokenBucketLimiter({ capacity: 3, perSecond: 3 / HOUR }),
+    signupMadeLoose: new TokenBucketLimiter({ capacity: 20, perSecond: 20 / HOUR }),
+    joinIp: new TokenBucketLimiter({ capacity: 10, perSecond: 10 / HOUR }),
+    joinIpLoose: new TokenBucketLimiter({ capacity: 60, perSecond: 60 / HOUR }),
+    joinCode: new TokenBucketLimiter({ capacity: 20, perSecond: 20 / HOUR }),
+  };
+  const tooMany = (reply: { header: (k: string, v: string) => unknown }, r: { ok: false; retryAfterSeconds: number }, message: string) => {
+    reply.header("retry-after", String(r.retryAfterSeconds));
+    return new AuthError(429, "too_many_requests", message);
+  };
+  const SIGNUP_LIMIT = "Terlalu banyak pendaftaran dari jaringan ini. Silakan coba lagi dalam satu jam.";
+
+  app.get("/v1/public/clinic-signup", { schema: { tags: ["daftar"], summary: "Apakah pendaftaran klinik mandiri dibuka (penanda SELF_SIGNUP).", response: { 200: signupStatusSchema } } }, async () => ({ open: selfSignup() }));
+  app.post(
+    "/v1/public/clinic-signup",
+    { schema: { tags: ["daftar"], summary: "Daftarkan klinik baru (tanpa login). Pendaftar menjadi admin klinik; link atur password dikirim ke email.", body: clinicSignupSchema, response: { 201: clinicSignupReceiptSchema } } },
+    async (req, reply) => {
+      if (!selfSignup()) throw new AuthError(404, "not_found", "Halaman yang Anda cari belum ditemukan.");
+      const { ip, trusted } = clientIp(req);
+      const nowMs = ctx.now().getTime();
+      const tryLim = (trusted ? limits.signupTry : limits.signupTryLoose).take(ip, nowMs);
+      if (!tryLim.ok) throw tooMany(reply, tryLim, SIGNUP_LIMIT);
+      const made = trusted ? limits.signupMade : limits.signupMadeLoose;
+      const madeLim = made.take(ip, nowMs);
+      if (!madeLim.ok) throw tooMany(reply, madeLim, SIGNUP_LIMIT);
+      let clinic;
+      try {
+        clinic = await signup.selfSignupClinic(ctx.db, ctx.now(), req.body);
+      } catch (e) {
+        made.refund(ip);
+        throw e;
+      }
+      const sent = await sendInviteLinkSafely(ctx, req.body.email);
+      return reply.code(201).send({
+        slug: clinic.slug,
+        name: clinic.name,
+        email_sent: sent,
+        message: sent
+          ? "Klinik Anda sudah terdaftar. Cek email Anda untuk membuat password."
+          : "Klinik Anda sudah terdaftar, tetapi email belum terkirim. Gunakan \"Lupa atau belum punya password?\" di halaman masuk untuk meminta link baru.",
+      });
+    },
+  );
+  app.post(
+    "/v1/public/staff-join",
+    { schema: { tags: ["daftar"], summary: "Bergabung ke klinik dengan kode undangan (tanpa login). Link atur password dikirim ke email.", body: staffJoinSchema, response: { 201: staffJoinReceiptSchema } } },
+    async (req, reply) => {
+      const { ip, trusted } = clientIp(req);
+      const nowMs = ctx.now().getTime();
+      const ipLim = (trusted ? limits.joinIp : limits.joinIpLoose).take(ip, nowMs);
+      if (!ipLim.ok) throw tooMany(reply, ipLim, "Terlalu banyak percobaan dari jaringan ini. Silakan coba lagi nanti.");
+      const codeLim = limits.joinCode.take(signup.joinCodeKey(ctx.secret, req.body.code), nowMs);
+      if (!codeLim.ok) throw tooMany(reply, codeLim, "Kode ini sudah terlalu sering dipakai dalam waktu singkat. Silakan coba lagi nanti.");
+      const joined = await signup.joinWithCode(ctx.db, ctx.secret, ctx.now(), req.body);
+      const sent = await sendInviteLinkSafely(ctx, joined.email);
+      return reply.code(201).send({
+        clinic_name: joined.clinic_name,
+        clinic_slug: joined.clinic_slug,
+        role: joined.role,
+        email_sent: sent,
+        message: sent
+          ? `Anda sudah tergabung di ${joined.clinic_name}. Cek email Anda untuk membuat password.`
+          : `Anda sudah tergabung di ${joined.clinic_name}, tetapi email belum terkirim. Gunakan "Lupa atau belum punya password?" di halaman masuk untuk meminta link baru.`,
+      });
     },
   );
 
@@ -123,6 +209,12 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Stor
   app.post("/v1/staff/team", { schema: { body: inviteBodySchema, response: { 201: teamMemberSchema } }, preHandler: clinicAdmin }, async (req, reply) =>
     reply.code(201).send(await team.inviteStaff(sc(req), req.body).then(async (m) => (await sendInviteLinkSafely(ctx, m.email), m))),
   );
+  const jc = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({ ...sc(req), secret: ctx.secret });
+  app.get("/v1/staff/team/join-code", { schema: { summary: "Status kode undangan staf klinik ini (kode asli tidak pernah ditampilkan ulang).", response: { 200: joinCodeViewSchema } }, preHandler: clinicAdmin }, async (req) => signup.getJoinCode(jc(req)));
+  app.post("/v1/staff/team/join-code", { schema: { summary: "Buat kode undangan baru (menggantikan kode lama). Kode hanya tampil di jawaban ini.", body: joinCodeCreateSchema, response: { 201: joinCodeCreatedSchema } }, preHandler: clinicAdmin }, async (req, reply) =>
+    reply.code(201).send(await signup.createJoinCode(jc(req), req.body)),
+  );
+  app.delete("/v1/staff/team/join-code", { schema: { summary: "Cabut kode undangan klinik ini.", response: { 200: joinCodeViewSchema } }, preHandler: clinicAdmin }, async (req) => signup.revokeJoinCode(jc(req)));
   app.put("/v1/staff/team/:id/active", { schema: { params: idParam, body: activeBodySchema, response: { 200: teamMemberSchema } }, preHandler: clinicAdmin }, async (req) =>
     team.setStaffActive(sc(req), req.params.id, req.body.active),
   );

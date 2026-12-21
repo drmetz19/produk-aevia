@@ -131,6 +131,18 @@ export async function inviteStaff(_p: SettingsState, fd: FormData): Promise<Sett
   const r = await call("POST", "/v1/staff/team", { email: str(fd, "email"), name: str(fd, "name"), role: str(fd, "role") });
   return done(r, "Undangan dibuat. Staf dapat masuk dengan kode yang dikirim ke emailnya.", "/pengaturan/staf");
 }
+export async function createJoinCode(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const r = await call("POST", "/v1/staff/team/join-code", { role: str(fd, "role"), days: Number(str(fd, "days") || 7), max_uses: Number(str(fd, "max_uses") || 20) });
+  if (!r.ok) return { error: r.error, problems: r.problems };
+  revalidatePath("/pengaturan/staf");
+  return {
+    ok: "Kode undangan dibuat. Salin dan bagikan sekarang: kode ini hanya tampil sekali. Kode lama (bila ada) tidak berlaku lagi.",
+    secrets: [{ label: "Kode undangan", value: String(r.data.code) }],
+  };
+}
+export async function revokeJoinCode(_p: SettingsState, _fd: FormData): Promise<SettingsState> {
+  return done(await call("DELETE", "/v1/staff/team/join-code"), "Kode undangan dicabut. Kode itu tidak bisa dipakai lagi.", "/pengaturan/staf");
+}
 export async function setStaffActive(_p: SettingsState, fd: FormData): Promise<SettingsState> {
   const active = str(fd, "active") === "true";
   return done(await call("PUT", `/v1/staff/team/${str(fd, "id")}/active`, { active }), active ? "Akses staf diaktifkan." : "Akses staf dinonaktifkan.", "/pengaturan/staf");

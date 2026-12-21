@@ -34,4 +34,10 @@ export class TokenBucketLimiter {
     this.buckets.set(key, b);
     return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((1 - b.tokens) / this.cfg.perSecond)) };
   }
+
+  /** Kembalikan satu token (mis. percobaan yang ternyata gagal tidak dihitung sebagai pendaftaran). */
+  refund(key: string): void {
+    const b = this.buckets.get(key);
+    if (b) b.tokens = Math.min(this.cfg.capacity, b.tokens + 1);
+  }
 }

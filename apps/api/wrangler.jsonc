@@ -21,7 +21,9 @@
   "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "NODE_ENV": "production",
-    "STORAGE_DRIVER": "r2"
+    "STORAGE_DRIVER": "r2",
+    // Pendaftaran klinik mandiri di console /daftar ("on"/"off"). Tanpa var ini kode menganggapnya mati.
+    "SELF_SIGNUP": "on"
   },
   "observability": { "enabled": true }
 }
