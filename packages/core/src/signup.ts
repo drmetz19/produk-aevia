@@ -85,11 +85,29 @@ export const staffJoinReceiptSchema = z.object({
   message: z.string(),
 });
 
-export const joinCodeCreateSchema = z.object({
-  role: teamRoleSchema,
-  days: z.number().int().min(1, "Masa berlaku minimal 1 hari.").max(30, "Masa berlaku maksimal 30 hari.").default(7),
-  max_uses: z.number().int().min(1, "Batas pemakaian minimal 1.").max(100, "Batas pemakaian maksimal 100.").default(20),
-});
+/**
+ * Kode berperan Admin klinik memberi akses penuh (termasuk data pasien), jadi dibatasi: sekali pakai dan berlaku
+ * maksimal 3 hari. Bawaan tanpa isian: profesional 7 hari / 20 pemakaian, admin klinik 3 hari / 1 pemakaian.
+ */
+export const JOIN_CODE_ADMIN_MAX_DAYS = 3;
+export const JOIN_CODE_ADMIN_MAX_USES = 1;
+export const JOIN_CODE_ADMIN_RULE = "Kode untuk Admin klinik hanya boleh dipakai 1 kali dan berlaku maksimal 3 hari.";
+export const joinCodeCreateSchema = z
+  .object({
+    role: teamRoleSchema,
+    days: z.number().int().min(1, "Masa berlaku minimal 1 hari.").max(30, "Masa berlaku maksimal 30 hari.").optional(),
+    max_uses: z.number().int().min(1, "Batas pemakaian minimal 1.").max(100, "Batas pemakaian maksimal 100.").optional(),
+  })
+  .transform((v) => {
+    const admin = v.role === "clinic_admin";
+    return { role: v.role, days: v.days ?? (admin ? JOIN_CODE_ADMIN_MAX_DAYS : 7), max_uses: v.max_uses ?? (admin ? JOIN_CODE_ADMIN_MAX_USES : 20) };
+  })
+  .superRefine((v, ctx) => {
+    if (v.role !== "clinic_admin") return;
+    if (v.max_uses > JOIN_CODE_ADMIN_MAX_USES) ctx.addIssue({ code: "custom", path: ["max_uses"], message: JOIN_CODE_ADMIN_RULE });
+    if (v.days > JOIN_CODE_ADMIN_MAX_DAYS) ctx.addIssue({ code: "custom", path: ["days"], message: JOIN_CODE_ADMIN_RULE });
+  });
+export type JoinCodeCreateInput = z.infer<typeof joinCodeCreateSchema>;
 export const joinCodeStatusSchema = z.object({
   role: teamRoleSchema,
   expires_at: z.string(),

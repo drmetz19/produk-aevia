@@ -107,6 +107,9 @@ export default async function Staf() {
                 <input id="juses" name="max_uses" type="number" min={1} max={100} defaultValue={20} required className={inputCls} />
               </div>
             </div>
+            <p className="text-[13px] font-medium text-body">
+              Kode Admin klinik memberi akses penuh, termasuk data pasien, jadi selalu sekali pakai dan berlaku maksimal 3 hari (isian di atas disesuaikan otomatis). Kode tidak berlaku lagi bila admin pembuatnya dinonaktifkan.
+            </p>
             <Submit className={primaryCls} confirm={jc ? "Buat kode baru? Kode lama langsung tidak berlaku." : undefined}>{jc ? "Buat kode baru" : "Buat kode"}</Submit>
           </>
         </ActionForm>

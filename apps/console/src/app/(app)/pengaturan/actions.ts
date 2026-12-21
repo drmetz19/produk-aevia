@@ -132,11 +132,16 @@ export async function inviteStaff(_p: SettingsState, fd: FormData): Promise<Sett
   return done(r, "Undangan dibuat. Staf dapat masuk dengan kode yang dikirim ke emailnya.", "/pengaturan/staf");
 }
 export async function createJoinCode(_p: SettingsState, fd: FormData): Promise<SettingsState> {
-  const r = await call("POST", "/v1/staff/team/join-code", { role: str(fd, "role"), days: Number(str(fd, "days") || 7), max_uses: Number(str(fd, "max_uses") || 20) });
+  const role = str(fd, "role");
+  const days = Number(str(fd, "days") || 7);
+  const maxUses = Number(str(fd, "max_uses") || 20);
+  // Kode Admin klinik: sekali pakai, maks. 3 hari (aturan API). Formulir menyesuaikan dan memberi tahu di pesan.
+  const admin = role === "clinic_admin";
+  const r = await call("POST", "/v1/staff/team/join-code", admin ? { role, days: Math.min(days, 3), max_uses: 1 } : { role, days, max_uses: maxUses });
   if (!r.ok) return { error: r.error, problems: r.problems };
   revalidatePath("/pengaturan/staf");
   return {
-    ok: "Kode undangan dibuat. Salin dan bagikan sekarang: kode ini hanya tampil sekali. Kode lama (bila ada) tidak berlaku lagi.",
+    ok: `Kode undangan dibuat.${admin ? " Kode Admin klinik hanya bisa dipakai 1 kali dan berlaku maksimal 3 hari." : ""} Salin dan bagikan sekarang: kode ini hanya tampil sekali. Kode lama (bila ada) tidak berlaku lagi.`,
     secrets: [{ label: "Kode undangan", value: String(r.data.code) }],
   };
 }

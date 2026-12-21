@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, formatJoinCode, type ClinicSignupInput, type JoinCodeStatus, type StaffJoinInput } from "@aevia/core";
-import { clinicSettings, clinics, writeAudit, type Db } from "@aevia/db";
+import { JOIN_CODE_ADMIN_MAX_DAYS, JOIN_CODE_ADMIN_MAX_USES, JOIN_CODE_ADMIN_RULE, JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, formatJoinCode, type ClinicSignupInput, type JoinCodeStatus, type StaffJoinInput } from "@aevia/core";
+import { clinicSettings, clinics, staff, writeAudit, type Db } from "@aevia/db";
 import { AuthError } from "../auth/otp";
 import { insertClinicWithAdmin } from "./admin";
 import { addStaffMember, assertStaffEmailFree } from "./team";
@@ -63,6 +63,10 @@ export async function getJoinCode(c: Ctx) {
 
 /** Buat kode baru (menggantikan kode lama klinik ini). Kode asli dikembalikan sekali saja. */
 export async function createJoinCode(c: Ctx, body: { role: "professional" | "clinic_admin"; days: number; max_uses: number }) {
+  // pagar kedua di samping skema core: kode Admin klinik sekali pakai, maks. 3 hari
+  if (body.role === "clinic_admin" && (body.max_uses > JOIN_CODE_ADMIN_MAX_USES || body.days > JOIN_CODE_ADMIN_MAX_DAYS)) {
+    throw new AuthError(400, "join_code_admin_limit", JOIN_CODE_ADMIN_RULE);
+  }
   const code = newCode();
   const value: StoredJoinCode = {
     hash: codeHash(c.secret, code),
@@ -109,6 +113,22 @@ export async function revokeJoinCode(c: Ctx) {
 
 const usesOf = sql`json_extract(${clinicSettings.value}, '$.uses')`;
 
+/** Kode Admin klinik yang tersimpan sebelum aturan sekali pakai/3 hari (atau diubah manual) tidak berlaku. */
+function withinRoleLimits(v: StoredJoinCode): boolean {
+  if (v.role !== "clinic_admin") return true;
+  const lifetime = Date.parse(v.expires_at) - Date.parse(v.created_at);
+  return v.max_uses <= JOIN_CODE_ADMIN_MAX_USES && Number.isFinite(lifetime) && lifetime <= JOIN_CODE_ADMIN_MAX_DAYS * 86_400_000;
+}
+
+/** Pembuat kode harus masih admin klinik yang aktif di klinik ini; kode dari admin yang dinonaktifkan gugur. */
+async function creatorActive(db: Db, clinicId: string, createdBy: string | null): Promise<boolean> {
+  if (!createdBy) return false;
+  const rows = await db.withTenant(clinicId, (tx) =>
+    tx.select({ id: staff.id }).from(staff).where(and(eq(staff.clinicId, clinicId), eq(staff.id, createdBy), eq(staff.active, true), eq(staff.role, "clinic_admin"))),
+  );
+  return rows.length > 0;
+}
+
 /**
  * Staf bergabung dengan kode undangan. Kode menentukan klinik dan peran; tidak ada slug klinik di permintaan.
  * Urutan: kode dulu (jawaban generik), baru email, supaya endpoint publik ini tidak bisa dipakai menebak email tanpa kode sah.
@@ -122,10 +142,13 @@ export async function joinWithCode(db: Db, secret: Uint8Array, now: Date, body: 
     .where(and(eq(clinicSettings.key, JOIN_CODE_KEY), sql`json_extract(${clinicSettings.value}, '$.hash') = ${hash}`));
   if (!row) throw joinInvalid();
   const v = row.value as StoredJoinCode;
-  if (statusOf(v, now).status !== "active") throw joinInvalid();
+  if (statusOf(v, now).status !== "active" || !withinRoleLimits(v)) throw joinInvalid();
+  if (!(await creatorActive(db, row.clinicId, v.created_by))) throw joinInvalid();
   await assertStaffEmailFree(db, body.email);
 
-  // Klaim satu pemakaian secara atomik: UPDATE bersyarat (kode sama, belum kedaluwarsa, kuota tersisa).
+  // Klaim satu pemakaian secara atomik: UPDATE bersyarat (kode sama, belum kedaluwarsa, kuota tersisa, dan pembuatnya
+  // masih admin klinik aktif). Syarat pembuat ikut di pernyataan yang sama, jadi penonaktifan admin yang terjadi di antara
+  // cek awal dan klaim tetap membuat klaim gagal.
   const claimed = await db.withTenant(row.clinicId, (tx) =>
     tx
       .update(clinicSettings)
@@ -137,6 +160,7 @@ export async function joinWithCode(db: Db, secret: Uint8Array, now: Date, body: 
           sql`json_extract(${clinicSettings.value}, '$.hash') = ${hash}`,
           sql`${usesOf} < json_extract(${clinicSettings.value}, '$.max_uses')`,
           sql`json_extract(${clinicSettings.value}, '$.expires_at') > ${now.toISOString()}`,
+          sql`EXISTS (SELECT 1 FROM ${staff} WHERE ${staff.id} = json_extract(${clinicSettings.value}, '$.created_by') AND ${staff.clinicId} = ${row.clinicId} AND ${staff.active} = 1 AND ${staff.role} = 'clinic_admin')`,
         ),
       )
       .returning({ id: clinicSettings.id }),

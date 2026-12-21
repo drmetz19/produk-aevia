@@ -1,8 +1,23 @@
 import type { MailMessage } from "../auth/otp-sender";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
 import { createDb, seed, type Db } from "@aevia/db";
 import { buildApp, envFlagOn } from "../../app";
+
+/** Titik sisip uji: dijalankan sekali tepat sebelum cek email di joinWithCode (di antara cek awal dan klaim atomik). */
+const hooks = vi.hoisted(() => ({ beforeEmailCheck: null as null | (() => Promise<void>) }));
+vi.mock("./team", async (importOriginal) => {
+  const m = await importOriginal<typeof import("./team")>();
+  return {
+    ...m,
+    assertStaffEmailFree: async (...a: Parameters<typeof m.assertStaffEmailFree>) => {
+      const h = hooks.beforeEmailCheck;
+      hooks.beforeEmailCheck = null;
+      if (h) await h();
+      return m.assertStaffEmailFree(...a);
+    },
+  };
+});
 
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
@@ -56,7 +71,16 @@ async function setPassword(email: string) {
   return r.json().token as string;
 }
 const call = (method: "GET" | "POST" | "DELETE", url: string, token: string, payload?: object) => app.inject({ method, url, payload, headers: { authorization: `Bearer ${token}` } });
+/** Token staf di-cache (OTP dibatasi per email per jam); diminta ulang bila jam uji sudah maju > 11 jam. */
+const tokens = new Map<string, { at: number; token: string }>();
 async function staffToken(email: string) {
+  const hit = tokens.get(email);
+  if (hit && clock.getTime() - hit.at < 11 * 3600_000) return hit.token;
+  const token = await freshStaffToken(email);
+  tokens.set(email, { at: clock.getTime(), token });
+  return token;
+}
+async function freshStaffToken(email: string) {
   await app.inject({ method: "POST", url: "/v1/staff/auth/otp", payload: { email } });
   const code = [...mail].reverse().find((m) => m.email === email && m.code)!.code;
   return (await app.inject({ method: "POST", url: "/v1/staff/auth/verify", payload: { email, code } })).json().token as string;
@@ -212,8 +236,8 @@ describe("kode undangan staf", () => {
   });
 
   it("kedaluwarsa → generik; buat baru menggantikan kode lama; dicabut → generik", async () => {
-    const old = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "clinic_admin", days: 1, max_uses: 5 })).json().code;
-    const fresh = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "clinic_admin", days: 1, max_uses: 5 })).json().code;
+    const old = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "clinic_admin", days: 1, max_uses: 1 })).json().code;
+    const fresh = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "clinic_admin", days: 1, max_uses: 1 })).json().code;
     expect((await joinReq({ code: old, name: "Lama", email: "lama@contoh.test" })).json().error).toBe("join_code_invalid");
 
     clock = new Date(clock.getTime() + 2 * 86_400_000);
@@ -225,7 +249,7 @@ describe("kode undangan staf", () => {
     expect(exp.json().error).toBe("join_code_invalid");
     expect((await call("GET", "/v1/staff/team/join-code", adminA)).json().join_code.status).toBe("expired");
 
-    const live = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "clinic_admin" })).json();
+    const live = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "professional" })).json();
     expect(live.join_code).toMatchObject({ max_uses: 20, status: "active" });
     expect(Date.parse(live.join_code.expires_at) - clock.getTime()).toBe(7 * 86_400_000);
     const del = await call("DELETE", "/v1/staff/team/join-code", adminA);
@@ -352,5 +376,69 @@ describe("penanda SELF_SIGNUP dan STAFF_JOIN_CODE", () => {
     // penanda nyala: kode yang sama berlaku
     expect((await app.inject("/v1/public/staff-join")).json()).toEqual({ open: true });
     expect((await joinReq({ code, name: "Nyala", email: "gabung-nyala@contoh.test" })).statusCode).toBe(201);
+  });
+});
+
+describe("kode undangan Admin klinik dan pembuat kode", () => {
+  it("kode Admin klinik: bawaan 1 pemakaian / 3 hari; max_uses > 1 atau > 3 hari ditolak 400; pemakaian kedua gagal", async () => {
+    const admin = await staffToken("admin@drmetz.test");
+    for (const body of [{ role: "clinic_admin", max_uses: 2 }, { role: "clinic_admin", days: 4 }, { role: "clinic_admin", days: 7, max_uses: 20 }]) {
+      const r = await call("POST", "/v1/staff/team/join-code", admin, body);
+      expect(r.statusCode, JSON.stringify(body)).toBe(400);
+      expect(r.json().details.problems).toContain("Kode untuk Admin klinik hanya boleh dipakai 1 kali dan berlaku maksimal 3 hari.");
+    }
+    const r = await call("POST", "/v1/staff/team/join-code", admin, { role: "clinic_admin" });
+    expect(r.statusCode).toBe(201);
+    expect(r.json().join_code).toMatchObject({ role: "clinic_admin", max_uses: 1 });
+    expect(Date.parse(r.json().join_code.expires_at) - clock.getTime()).toBe(3 * 86_400_000);
+    const [stored] = await db.rows<{ value: string }>(sql`SELECT value FROM clinic_settings WHERE key = 'staff_join_code' AND clinic_id = (SELECT id FROM clinics WHERE slug = 'drmetz')`);
+    const me = (await call("GET", "/v1/staff/me", admin)).json();
+    expect(JSON.parse(stored!.value).created_by).toBe(me.id);
+    expect((await joinReq({ code: r.json().code, name: "Admin Baru", email: "adminbaru@contoh.test" })).statusCode).toBe(201);
+    expect((await joinReq({ code: r.json().code, name: "Admin Lagi", email: "adminlagi@contoh.test" })).json().error).toBe("join_code_invalid");
+  });
+
+  it("kode Admin klinik lama yang tersimpan dengan banyak pemakaian/masa panjang tidak berlaku", async () => {
+    const admin = await staffToken("admin@drmetz.test");
+    const r = (await call("POST", "/v1/staff/team/join-code", admin, { role: "professional", days: 7, max_uses: 20 })).json();
+    // simulasikan kode lama: peran diubah ke clinic_admin dengan kuota 20 / 7 hari
+    await db.rows(sql`UPDATE clinic_settings SET value = json_set(value, '$.role', 'clinic_admin') WHERE key = 'staff_join_code' AND clinic_id = (SELECT id FROM clinics WHERE slug = 'drmetz')`);
+    expect((await joinReq({ code: r.code, name: "Lama", email: "kodelama@contoh.test" })).json().error).toBe("join_code_invalid");
+    expect((await db.rows(sql`SELECT id FROM staff WHERE email = 'kodelama@contoh.test'`)).length).toBe(0);
+  });
+
+  it("admin pembuat dinonaktifkan → kodenya tidak berlaku; diaktifkan lagi → berlaku", async () => {
+    const adminA = await staffToken("admin@drmetz.test");
+    expect((await call("POST", "/v1/staff/team", adminA, { email: "admin2@drmetz.test", name: "Admin Dua", role: "clinic_admin" })).statusCode).toBe(201);
+    const admin2 = await staffToken("admin2@drmetz.test");
+    const code = (await call("POST", "/v1/staff/team/join-code", admin2, { role: "professional" })).json().code as string;
+    const id2 = (await call("GET", "/v1/staff/me", admin2)).json().id as string;
+    expect((await app.inject({ method: "PUT", url: `/v1/staff/team/${id2}/active`, payload: { active: false }, headers: { authorization: `Bearer ${adminA}` } })).statusCode).toBe(200);
+    const j = await joinReq({ code, name: "Tamu", email: "pembuatmati@contoh.test" });
+    expect(j.statusCode).toBe(400);
+    expect(j.json().error).toBe("join_code_invalid");
+    expect((await db.rows(sql`SELECT id FROM staff WHERE email = 'pembuatmati@contoh.test'`)).length).toBe(0);
+    const [v] = await db.rows<{ uses: number }>(sql`SELECT json_extract(value, '$.uses') AS uses FROM clinic_settings WHERE key = 'staff_join_code' AND clinic_id = (SELECT id FROM clinics WHERE slug = 'drmetz')`);
+    expect(v!.uses).toBe(0);
+    expect((await app.inject({ method: "PUT", url: `/v1/staff/team/${id2}/active`, payload: { active: true }, headers: { authorization: `Bearer ${adminA}` } })).statusCode).toBe(200);
+    expect((await joinReq({ code, name: "Tamu", email: "pembuathidup@contoh.test" })).statusCode).toBe(201);
+  });
+
+  it("klaim atomik mensyaratkan pembuat aktif: pembuat dinonaktifkan tepat sebelum klaim → gagal, kuota utuh", async () => {
+    const adminA = await staffToken("admin@drmetz.test");
+    const code = (await call("POST", "/v1/staff/team/join-code", adminA, { role: "professional" })).json().code as string;
+    const meId = (await call("GET", "/v1/staff/me", adminA)).json().id as string;
+    // nonaktifkan pembuat di antara cek awal dan UPDATE klaim (assertStaffEmailFree berjalan di antaranya)
+    hooks.beforeEmailCheck = async () => void (await db.rows(sql`UPDATE staff SET active = 0 WHERE id = ${meId}`));
+    try {
+      const j = await joinReq({ code, name: "Balapan", email: "balapan@contoh.test" });
+      expect(j.json().error).toBe("join_code_invalid");
+    } finally {
+      hooks.beforeEmailCheck = null;
+      await db.rows(sql`UPDATE staff SET active = 1 WHERE id = ${meId}`);
+    }
+    expect((await db.rows(sql`SELECT id FROM staff WHERE email = 'balapan@contoh.test'`)).length).toBe(0);
+    const [v] = await db.rows<{ uses: number }>(sql`SELECT json_extract(value, '$.uses') AS uses FROM clinic_settings WHERE key = 'staff_join_code' AND clinic_id = (SELECT id FROM clinics WHERE slug = 'drmetz')`);
+    expect(v!.uses).toBe(0);
   });
 });
