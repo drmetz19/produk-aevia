@@ -21,6 +21,14 @@ async function resolveHost(host: string): Promise<string | null> {
 /** Domain khusus klinik → /c/:slug (hanya domain yang sudah diverifikasi admin AEVIA). */
 export async function proxy(req: NextRequest) {
   const host = (req.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
+  // www.<domain platform> → <domain platform> (308, path dan query dipertahankan).
+  if (host.startsWith("www.") && PLATFORM_HOSTS.has(host.slice(4))) {
+    const url = req.nextUrl.clone();
+    url.protocol = "https:";
+    url.host = host.slice(4);
+    url.port = "";
+    return NextResponse.redirect(url, 308);
+  }
   if (!host || PLATFORM_HOSTS.has(host)) return NextResponse.next();
   const { pathname, search } = req.nextUrl;
   if (pathname.startsWith("/c/")) return NextResponse.next();
