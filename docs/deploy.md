@@ -163,6 +163,7 @@ Catatan perilaku: setelah hasil dibagikan, suntingan catatan/rekomendasi berikut
 Form Cepat dan tautan unggah QR bersifat publik, jadi dibatasi per pengunjung. Web dan console memanggil API dari Worker ke Worker, sehingga bagi API semua pengunjung tiba dari alamat keluar yang sama. Agar tiap pengunjung punya jatah sendiri, web dan console meneruskan IP pengunjung lewat header `x-aevia-client-ip` bersama `x-aevia-client-ip-secret`, dan API hanya memercayainya bila rahasia itu sama dengan env `CLIENT_IP_SECRET`.
 
 - Isi `CLIENT_IP_SECRET` dengan nilai yang SAMA di tiga Worker: `aevia-api`, `aevia-web`, `aevia-console` (secret, bukan var).
+  Workflow deploy mengisinya otomatis: bila salah satu Worker belum punya, satu nilai acak baru ditulis ke ketiganya.
 - Kosong atau tidak cocok: header IP diabaikan (tidak bisa dipalsukan). Pembatas IP lalu dilonggarkan (60 kiriman per alamat, isi ulang 1 per detik) supaya pengunjung sah tidak saling mengunci, dan pagar per nomor WhatsApp (5 kiriman, isi ulang 1 per 5 menit) tetap berlaku.
 - Terisi dan cocok: tiap pengunjung dibatasi sendiri (10 kiriman, isi ulang 1 per menit).
 
