@@ -117,6 +117,14 @@ export async function revokeJoinCode(c: Ctx) {
   return { join_code: null };
 }
 
+/** Galat UNIQUE dari D1: drizzle membungkusnya ("Failed query: …"), pesan aslinya ada di rantai `cause`. */
+function isUniqueViolation(e: unknown): boolean {
+  for (let cur = e, depth = 0; cur && depth < 5; cur = (cur as { cause?: unknown }).cause, depth++) {
+    if (/UNIQUE constraint|SQLITE_CONSTRAINT/i.test(String((cur as Error).message ?? cur))) return true;
+  }
+  return false;
+}
+
 const usesOf = sql`json_extract(${clinicSettings.value}, '$.uses')`;
 
 /** Kode Admin klinik yang tersimpan sebelum aturan sekali pakai/3 hari (atau diubah manual) tidak berlaku. */
@@ -185,7 +193,7 @@ export async function joinWithCode(db: Db, secret: Uint8Array, now: Date, body: 
         .set({ value: sql`json_set(${clinicSettings.value}, '$.uses', max(${usesOf} - 1, 0))` })
         .where(and(eq(clinicSettings.clinicId, row.clinicId), eq(clinicSettings.id, row.id), sql`json_extract(${clinicSettings.value}, '$.hash') = ${hash}`)),
     );
-    if (/unique|constraint/i.test(String((e as Error).message))) throw new AuthError(409, "email_taken", "Email ini sudah terdaftar sebagai staf. Gunakan email lain.");
+    if (isUniqueViolation(e)) throw new AuthError(409, "email_taken", "Email ini sudah terdaftar sebagai staf. Gunakan email lain.");
     throw e;
   }
   const [clinic] = await db.db.select({ name: clinics.name, slug: clinics.slug }).from(clinics).where(eq(clinics.id, row.clinicId));

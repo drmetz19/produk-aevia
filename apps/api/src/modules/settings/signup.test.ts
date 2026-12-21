@@ -5,7 +5,7 @@ import { createDb, seed, type Db } from "@aevia/db";
 import { buildApp, envFlagOn } from "../../app";
 
 /** Titik sisip uji: dijalankan sekali tepat sebelum cek email di joinWithCode (di antara cek awal dan klaim atomik). */
-const hooks = vi.hoisted(() => ({ beforeEmailCheck: null as null | (() => Promise<void>) }));
+const hooks = vi.hoisted(() => ({ beforeEmailCheck: null as null | (() => Promise<void>), beforeAddStaff: null as null | (() => Promise<void>) }));
 vi.mock("./team", async (importOriginal) => {
   const m = await importOriginal<typeof import("./team")>();
   return {
@@ -15,6 +15,12 @@ vi.mock("./team", async (importOriginal) => {
       hooks.beforeEmailCheck = null;
       if (h) await h();
       return m.assertStaffEmailFree(...a);
+    },
+    addStaffMember: async (...a: Parameters<typeof m.addStaffMember>) => {
+      const h = hooks.beforeAddStaff;
+      hooks.beforeAddStaff = null;
+      if (h) await h();
+      return m.addStaffMember(...a);
     },
   };
 });
@@ -549,3 +555,51 @@ describe("klinik pendaftaran mandiri yang belum dibuktikan (signup_pending)", ()
   });
 });
 
+describe("klaim kode bersamaan dan pengembalian kuota", () => {
+  const usesNow = async () =>
+    (await db.rows<{ uses: number }>(sql`SELECT json_extract(value, '$.uses') AS uses FROM clinic_settings WHERE key = 'staff_join_code' AND clinic_id = (SELECT id FROM clinics WHERE slug = 'drmetz')`))[0]!.uses;
+
+  it("dua gabung bersamaan dengan kuota 1: keduanya lolos cek awal, hanya satu yang berhasil klaim", async () => {
+    const admin = await staffToken("admin@drmetz.test");
+    const code = (await call("POST", "/v1/staff/team/join-code", admin, { role: "professional", days: 1, max_uses: 1 })).json().code as string;
+    // gerbang: tahan permintaan pertama sampai permintaan kedua juga sudah melewati cek awal, lalu lepaskan keduanya
+    let arrived = 0;
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const barrier = async () => {
+      arrived++;
+      if (arrived < 2) hooks.beforeEmailCheck = barrier;
+      else open();
+      await gate;
+    };
+    hooks.beforeEmailCheck = barrier;
+    const [a, b] = await Promise.all([
+      joinReq({ code, name: "Balap Satu", email: "balap1@contoh.test" }),
+      joinReq({ code, name: "Balap Dua", email: "balap2@contoh.test" }),
+    ]);
+    hooks.beforeEmailCheck = null;
+    expect(arrived).toBe(2);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([201, 400]);
+    expect([a, b].find((r) => r.statusCode === 400)!.json().error).toBe("join_code_invalid");
+    expect((await db.rows(sql`SELECT id FROM staff WHERE email IN ('balap1@contoh.test', 'balap2@contoh.test')`)).length).toBe(1);
+    expect(await usesNow()).toBe(1);
+  });
+
+  it("email bentrok setelah klaim (didaftarkan bersamaan) → 409 email_taken dan kuota dikembalikan", async () => {
+    const admin = await staffToken("admin@drmetz.test");
+    const code = (await call("POST", "/v1/staff/team/join-code", admin, { role: "professional", days: 1, max_uses: 2 })).json().code as string;
+    // email yang sama muncul (mis. diundang di klinik lain) tepat setelah klaim, sebelum staf ditambahkan
+    hooks.beforeAddStaff = async () => {
+      await db.rows(sql`INSERT INTO staff (id, clinic_id, email, name, role, active, created_at) VALUES (${crypto.randomUUID()}, (SELECT id FROM clinics WHERE slug = 'demo-partner'), 'bentrok@contoh.test', 'Bentrok', 'professional', 1, ${clock.getTime()})`);
+    };
+    const r = await joinReq({ code, name: "Bentrok", email: "bentrok@contoh.test" });
+    hooks.beforeAddStaff = null;
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toBe("email_taken");
+    expect(await usesNow()).toBe(0);
+    // kuota utuh: dua pemakaian masih bisa
+    expect((await joinReq({ code, name: "Pakai Satu", email: "pakai1@contoh.test" })).statusCode).toBe(201);
+    expect((await joinReq({ code, name: "Pakai Dua", email: "pakai2@contoh.test" })).statusCode).toBe(201);
+    expect(await usesNow()).toBe(2);
+  });
+});
