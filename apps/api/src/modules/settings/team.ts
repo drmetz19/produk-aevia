@@ -41,7 +41,7 @@ export async function addStaffMember(db: Db, clinicId: string, now: Date, body: 
 }
 
 export async function inviteStaff(c: Ctx, body: NewStaff) {
-  // email yang diduduki klinik pendaftaran mandiri tertunda > 72 jam tanpa password boleh diundang (klinik itu dihapus)
+  // email yang diduduki klinik pendaftaran mandiri tertunda > 72 jam tanpa password boleh diundang (klinik itu dibebaskan: slug dan email staf diganti, tetap tersembunyi)
   await releaseStalePending(c.db, c.now, { email: body.email });
   await assertStaffEmailFree(c.db, body.email);
   return addStaffMember(c.db, c.clinicId, c.now, body, { type: "staff", id: c.actorId });

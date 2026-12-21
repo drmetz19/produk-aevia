@@ -12,9 +12,10 @@ export const WORKER_EGRESS_PREFIXES = ["2a06:98c0:3600:"];
  * Asal IP klien untuk pembatas laju:
  * - `forwarded`: header x-aevia-client-ip dari web/console, dipercaya HANYA bila x-aevia-client-ip-secret sama dengan
  *   env CLIENT_IP_SECRET. Mewakili satu pengunjung.
- * - `worker`: permintaan Worker-ke-Worker tanpa secret yang cocok: `cf-connecting-ip` adalah alamat keluar Workers
- *   (atau tidak ada sama sekali: service binding/pemanggilan internal/uji lokal). IP ini dipakai bersama SEMUA
- *   pengunjung web/console (dan Worker lain), jadi hanya cocok untuk pagar banjir yang longgar.
+ * - `worker`: HANYA bila CLIENT_IP_SECRET belum diisi: permintaan Worker-ke-Worker (`cf-connecting-ip` = alamat keluar
+ *   Workers, atau tidak ada). IP ini dipakai bersama SEMUA pengunjung web/console, jadi hanya pagar banjir longgar.
+ *   Alamat keluar Workers sama untuk Worker akun MANA PUN, jadi begitu CLIENT_IP_SECRET terisi (console/web kita
+ *   selalu mengirim secret), Worker lain tanpa secret diperlakukan `direct` (batas ketat).
  * - `direct`: dipanggil langsung dari internet; `cf-connecting-ip` adalah IP penelepon yang sebenarnya, jadi berlaku
  *   batas ketat per IP (sama dengan jalur console bertanda secret).
  * `trusted` dipertahankan untuk pemanggil lama (true hanya untuk `forwarded`).
@@ -40,6 +41,8 @@ export function clientIp(req: FastifyRequest): { ip: string; trusted: boolean; s
   }
   const cfh = req.headers["cf-connecting-ip"];
   const cf = typeof cfh === "string" && cfh.length <= 64 ? cfh.trim() : "";
+  // Secret terisi tetapi tidak dibawa/cocok: bukan web/console kita → batas ketat, termasuk Worker milik akun lain.
+  if (secret) return { ip: cf || req.ip, trusted: false, source: "direct" };
   // Di produksi setiap permintaan dari internet melewati tepi Cloudflare dan selalu membawa cf-connecting-ip.
   if (!cf) return { ip: req.ip, trusted: false, source: "worker" };
   return { ip: cf, trusted: false, source: isWorkerEgress(cf) ? "worker" : "direct" };

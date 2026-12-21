@@ -350,6 +350,22 @@ describe("pembatas laju menurut asal IP (tanpa CLIENT_IP_SECRET yang cocok)", ()
     }
   });
 
+  it("CLIENT_IP_SECRET terisi: Worker akun lain (alamat keluar Workers) tanpa secret → batas ketat 3 klinik/jam", async () => {
+    await withIpSecret(async () => {
+      const codes: number[] = [];
+      for (let i = 1; i <= 4; i++) codes.push((await raw("/v1/public/clinic-signup", signupBody(`klinik-wasing-${i}`, `wasing${i}@contoh.test`), { "cf-connecting-ip": "2a06:98c0:3600::77", ...fakeFwd(`10.9.3.${i}`) })).statusCode);
+      expect(codes).toEqual([201, 201, 201, 429]);
+    });
+  });
+
+  it("CLIENT_IP_SECRET terisi: gabung dari Worker akun lain tanpa secret → 10/jam", async () => {
+    await withIpSecret(async () => {
+      let last = 0;
+      for (let i = 0; i < 11; i++) last = (await raw("/v1/public/staff-join", { code: `SSSSS-SSS${"23456789AB"[i % 10]}${"CD"[i % 2]}`, name: "Tebak", email: `wasj${i}@contoh.test` }, { "cf-connecting-ip": "2a06:98c0:3600::78" })).statusCode;
+      expect(last).toBe(429);
+    });
+  });
+
   it("gabung: langsung dari internet → 10/jam per IP (header palsu diabaikan); Worker-ke-Worker → longgar", async () => {
     let last = 0;
     for (let i = 0; i < 11; i++) last = (await raw("/v1/public/staff-join", { code: `QQQQQ-QQQ${"23456789AB"[i % 10]}${"CD"[i % 2]}`, name: "Tebak", email: `lgs${i}@contoh.test` }, { "cf-connecting-ip": "192.0.2.79", ...fakeFwd(`10.9.2.${i}`) })).statusCode;
