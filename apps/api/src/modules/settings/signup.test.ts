@@ -272,3 +272,43 @@ describe("kode undangan staf", () => {
     expect(last).toBe(429);
   });
 });
+
+describe("pembatas laju menurut asal IP (tanpa CLIENT_IP_SECRET yang cocok)", () => {
+  const raw = (url: string, payload: object, headers: Record<string, string>) => app.inject({ method: "POST", url, payload, headers });
+  const fakeFwd = (ip: string) => ({ "x-aevia-client-ip": ip, "x-aevia-client-ip-secret": "tebakan-salah" });
+
+  it("panggilan langsung dari internet (cf-connecting-ip asli) → batas ketat 3 klinik/jam; header IP palsu tanpa secret diabaikan", async () => {
+    await withIpSecret(async () => {
+      const cf = "192.0.2.77";
+      for (let i = 1; i <= 3; i++) {
+        const r = await raw("/v1/public/clinic-signup", signupBody(`klinik-langsung-${i}`, `langsung${i}@contoh.test`), { "cf-connecting-ip": cf, ...fakeFwd(`10.9.0.${i}`) });
+        expect(r.statusCode).toBe(201);
+      }
+      const fourth = await raw("/v1/public/clinic-signup", signupBody("klinik-langsung-4", "langsung4@contoh.test"), { "cf-connecting-ip": cf, ...fakeFwd("10.9.0.99") });
+      expect(fourth.statusCode).toBe(429);
+    });
+  });
+
+  it("panggilan langsung: percobaan daftar dibatasi 10/jam per IP", async () => {
+    let last = 0;
+    for (let i = 0; i < 11; i++) last = (await raw("/v1/public/clinic-signup", signupBody("drmetz", `langsung-enum${i}@contoh.test`), { "cf-connecting-ip": "192.0.2.78", ...fakeFwd(`10.9.1.${i}`) })).statusCode;
+    expect(last).toBe(429);
+  });
+
+  it("Worker-ke-Worker tanpa secret (alamat keluar Workers atau tanpa cf-connecting-ip) → batas longgar bersama", async () => {
+    for (let i = 1; i <= 5; i++) {
+      const r = await raw("/v1/public/clinic-signup", signupBody(`klinik-worker-${i}`, `worker${i}@contoh.test`), i % 2 ? { "cf-connecting-ip": "2a06:98c0:3600::103" } : {});
+      expect(r.statusCode).toBe(201);
+    }
+  });
+
+  it("gabung: langsung dari internet → 10/jam per IP (header palsu diabaikan); Worker-ke-Worker → longgar", async () => {
+    let last = 0;
+    for (let i = 0; i < 11; i++) last = (await raw("/v1/public/staff-join", { code: `QQQQQ-QQQ${"23456789AB"[i % 10]}${"CD"[i % 2]}`, name: "Tebak", email: `lgs${i}@contoh.test` }, { "cf-connecting-ip": "192.0.2.79", ...fakeFwd(`10.9.2.${i}`) })).statusCode;
+    expect(last).toBe(429);
+    for (let i = 0; i < 11; i++) {
+      const r = await raw("/v1/public/staff-join", { code: `RRRRR-RRR${"23456789AB"[i % 10]}${"CD"[i % 2]}`, name: "Tebak", email: `wrk${i}@contoh.test` }, { "cf-connecting-ip": "2a06:98c0:3600::103" });
+      expect(r.statusCode).toBe(400);
+    }
+  });
+});

@@ -94,7 +94,9 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Stor
   );
 
   // ---- Publik: pendaftaran klinik mandiri & gabung dengan kode undangan ----
-  // Pembatas laju di memori isolate (pagar kasar; lihat rate-limit.ts). IP tepercaya = diteruskan console dengan CLIENT_IP_SECRET.
+  // Pembatas laju di memori isolate (pagar kasar; lihat rate-limit.ts). Batas ketat per IP berlaku untuk IP pengunjung yang
+  // diteruskan console dengan CLIENT_IP_SECRET DAN untuk panggilan langsung dari internet (cf-connecting-ip = IP penelepon).
+  // Batas longgar hanya untuk Worker-ke-Worker tanpa secret (semua pengunjung console berbagi satu alamat keluar Workers).
   const HOUR = 3600;
   const limits = {
     // setiap percobaan (termasuk 409 slug/email terpakai) dihitung: membatasi penelusuran email terdaftar
@@ -119,11 +121,12 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Stor
     { schema: { tags: ["daftar"], summary: "Daftarkan klinik baru (tanpa login). Pendaftar menjadi admin klinik; link atur password dikirim ke email.", body: clinicSignupSchema, response: { 201: clinicSignupReceiptSchema } } },
     async (req, reply) => {
       if (!selfSignup()) throw new AuthError(404, "not_found", "Halaman yang Anda cari belum ditemukan.");
-      const { ip, trusted } = clientIp(req);
+      const { ip, source } = clientIp(req);
+      const strict = source !== "worker";
       const nowMs = ctx.now().getTime();
-      const tryLim = (trusted ? limits.signupTry : limits.signupTryLoose).take(ip, nowMs);
+      const tryLim = (strict ? limits.signupTry : limits.signupTryLoose).take(ip, nowMs);
       if (!tryLim.ok) throw tooMany(reply, tryLim, SIGNUP_LIMIT);
-      const made = trusted ? limits.signupMade : limits.signupMadeLoose;
+      const made = strict ? limits.signupMade : limits.signupMadeLoose;
       const madeLim = made.take(ip, nowMs);
       if (!madeLim.ok) throw tooMany(reply, madeLim, SIGNUP_LIMIT);
       let clinic;
@@ -148,9 +151,9 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Stor
     "/v1/public/staff-join",
     { schema: { tags: ["daftar"], summary: "Bergabung ke klinik dengan kode undangan (tanpa login). Link atur password dikirim ke email.", body: staffJoinSchema, response: { 201: staffJoinReceiptSchema } } },
     async (req, reply) => {
-      const { ip, trusted } = clientIp(req);
+      const { ip, source } = clientIp(req);
       const nowMs = ctx.now().getTime();
-      const ipLim = (trusted ? limits.joinIp : limits.joinIpLoose).take(ip, nowMs);
+      const ipLim = (source !== "worker" ? limits.joinIp : limits.joinIpLoose).take(ip, nowMs);
       if (!ipLim.ok) throw tooMany(reply, ipLim, "Terlalu banyak percobaan dari jaringan ini. Silakan coba lagi nanti.");
       const codeLim = limits.joinCode.take(signup.joinCodeKey(ctx.secret, req.body.code), nowMs);
       if (!codeLim.ok) throw tooMany(reply, codeLim, "Kode ini sudah terlalu sering dipakai dalam waktu singkat. Silakan coba lagi nanti.");
