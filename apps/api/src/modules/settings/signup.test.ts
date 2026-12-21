@@ -86,6 +86,17 @@ async function freshStaffToken(email: string) {
   return (await app.inject({ method: "POST", url: "/v1/staff/auth/verify", payload: { email, code } })).json().token as string;
 }
 
+/** Semua jalur publik memperlakukan klinik sebagai tidak ada. */
+async function expectHidden(slug: string) {
+  expect((await app.inject(`/v1/clinics/${slug}/public`)).statusCode).toBe(404);
+  expect((await app.inject(`/v1/clinics/${slug}/branches`)).statusCode).toBe(404);
+  expect((await app.inject(`/v1/clinics/${slug}/programs`)).statusCode).toBe(404);
+  expect((await app.inject(`/v1/clinics/${slug}/assets/logo`)).statusCode).toBe(404);
+  const qr = await app.inject({ method: "POST", url: `/v1/clinics/${slug}/quick-registrations`, payload: { branch: "utama", name: "Pasien", phone: "081280009999", service: "konsultasi-kulit", consent_contact: true } });
+  expect(qr.statusCode).toBe(404);
+  expect((await app.inject({ method: "POST", url: `/v1/clinics/${slug}/auth/otp`, payload: { email: "pasien@contoh.test" } })).statusCode).toBe(404);
+}
+
 describe("pendaftaran klinik mandiri", () => {
   it("sukses: klinik co-brand, admin klinik, parameter kulit, audit system/self_signup, token password; password bisa dibuat", async () => {
     const r = await signupReq(signupBody("klinik-sinar", "Pemilik@Sinar.Test"));
@@ -97,8 +108,9 @@ describe("pendaftaran klinik mandiri", () => {
     expect(c!.brand_mode).toBe("cobrand");
     const st = await db.rows<{ email: string; role: string; name: string; active: number }>(sql`SELECT email, role, name, active FROM staff WHERE clinic_id = ${c!.id}`);
     expect(st).toEqual([{ email: "pemilik@sinar.test", role: "clinic_admin", name: "Dr. Pendaftar", active: 1 }]);
-    const settings = await db.rows<{ key: string }>(sql`SELECT key FROM clinic_settings WHERE clinic_id = ${c!.id}`);
-    expect(settings.map((s) => s.key)).toEqual(["skin_parameters"]);
+    const settings = await db.rows<{ key: string; value: string }>(sql`SELECT key, value FROM clinic_settings WHERE clinic_id = ${c!.id} ORDER BY key`);
+    expect(settings.map((s) => s.key)).toEqual(["signup_pending", "skin_parameters"]);
+    expect(JSON.parse(settings[0]!.value)).toEqual({ email: "pemilik@sinar.test", created_at: clock.toISOString() });
     const [audit] = await db.rows<{ action: string; actor_type: string; actor_id: string | null; after: string }>(sql`SELECT action, actor_type, actor_id, after FROM audit_logs WHERE clinic_id = ${c!.id}`);
     expect(audit).toMatchObject({ action: "clinic.create", actor_type: "system", actor_id: null });
     expect(JSON.parse(audit!.after)).toMatchObject({ via: "self_signup", slug: "klinik-sinar", first_admin: { email: "pemilik@sinar.test" } });
@@ -107,10 +119,16 @@ describe("pendaftaran klinik mandiri", () => {
     // belum ada password sampai link dipakai
     expect((await db.rows(sql`SELECT email FROM staff_credentials WHERE email = 'pemilik@sinar.test'`)).length).toBe(0);
 
+    // email belum dibuktikan: klinik tersembunyi di semua jalur publik
+    await expectHidden("klinik-sinar");
+
     const session = await setPassword("pemilik@sinar.test");
     const me = (await call("GET", "/v1/staff/me", session)).json();
     expect(me).toMatchObject({ role: "clinic_admin", clinic_slug: "klinik-sinar" });
     expect((await app.inject("/v1/clinics/klinik-sinar/public")).statusCode).toBe(200);
+    expect((await app.inject("/v1/clinics/klinik-sinar/branches")).statusCode).toBe(200);
+    expect((await app.inject("/v1/clinics/klinik-sinar/programs")).statusCode).toBe(200);
+    expect((await db.rows(sql`SELECT key FROM clinic_settings WHERE clinic_id = ${c!.id} AND key = 'signup_pending'`)).length).toBe(0);
   });
 
   it("slug terpakai → 409 slug_taken; email terpakai (staf atau admin platform) → 409 email_taken dengan pesan admin.createClinic", async () => {
@@ -442,3 +460,92 @@ describe("kode undangan Admin klinik dan pembuat kode", () => {
     expect(v!.uses).toBe(0);
   });
 });
+
+describe("klinik pendaftaran mandiri yang belum dibuktikan (signup_pending)", () => {
+  const pendingOf = (slug: string) => db.rows(sql`SELECT cs.key FROM clinic_settings cs JOIN clinics c ON c.id = cs.clinic_id WHERE c.slug = ${slug} AND cs.key = 'signup_pending'`);
+
+  it("login OTP pertama yang berhasil menghapus signup_pending; klinik lalu tampil publik", async () => {
+    expect((await signupReq(signupBody("klinik-otp", "otp-pemilik@contoh.test"))).statusCode).toBe(201);
+    await expectHidden("klinik-otp");
+    await freshStaffToken("otp-pemilik@contoh.test");
+    expect(await pendingOf("klinik-otp")).toEqual([]);
+    expect((await app.inject("/v1/clinics/klinik-otp/public")).statusCode).toBe(200);
+  });
+
+  it("klinik tertunda yang masih baru tetap mengunci slug dan email (409)", async () => {
+    expect((await signupReq(signupBody("klinik-duduk", "korban@contoh.test"))).statusCode).toBe(201);
+    expect((await signupReq(signupBody("klinik-duduk", "lain@contoh.test"))).json().error).toBe("slug_taken");
+    expect((await signupReq(signupBody("klinik-duduk-2", "korban@contoh.test"))).json().error).toBe("email_taken");
+    clock = new Date(clock.getTime() + 71 * 3600_000);
+    expect((await signupReq(signupBody("klinik-duduk", "lain@contoh.test"))).json().error).toBe("slug_taken");
+  });
+
+  it("> 72 jam tanpa password: email asli bisa mendaftar lagi (klinik tertunda dibebaskan: slug/email diganti, staf nonaktif, link lama dihapus, audit di kedua klinik)", async () => {
+    clock = new Date(clock.getTime() + 2 * 3600_000); // total 73 jam sejak klinik-duduk dibuat
+    const [old] = await db.rows<{ id: string }>(sql`SELECT id FROM clinics WHERE slug = 'klinik-duduk'`);
+    const r = await signupReq(signupBody("klinik-asli", "korban@contoh.test"));
+    expect(r.statusCode).toBe(201);
+    expect((await db.rows(sql`SELECT id FROM clinics WHERE slug = 'klinik-duduk'`)).length).toBe(0);
+    const [gone] = await db.rows<{ slug: string }>(sql`SELECT slug FROM clinics WHERE id = ${old!.id}`);
+    expect(gone!.slug).toBe(`~r-${old!.id}`);
+    expect((await app.inject(`/v1/clinics/${encodeURIComponent(gone!.slug)}/public`)).statusCode).toBe(404);
+    const oldStaff = await db.rows<{ email: string; active: number }>(sql`SELECT email, active FROM staff WHERE clinic_id = ${old!.id}`);
+    expect(oldStaff).toHaveLength(1);
+    expect(oldStaff[0]!.email).toMatch(/^released\+.+@released\.invalid$/);
+    expect(oldStaff[0]!.active).toBe(0);
+    const [rel] = await db.rows<{ actor_type: string; before: string; after: string }>(sql`SELECT actor_type, before, after FROM audit_logs WHERE clinic_id = ${old!.id} AND action = 'clinic.signup_released'`);
+    expect(rel!.actor_type).toBe("system");
+    expect(JSON.parse(rel!.before)).toMatchObject({ slug: "klinik-duduk", staff_emails: ["korban@contoh.test"] });
+    expect(JSON.parse(rel!.after)).toMatchObject({ slug: `~r-${old!.id}` });
+    const [st] = await db.rows<{ slug: string }>(sql`SELECT c.slug FROM staff s JOIN clinics c ON c.id = s.clinic_id WHERE s.email = 'korban@contoh.test'`);
+    expect(st!.slug).toBe("klinik-asli");
+    // hanya link baru yang tersisa
+    expect((await db.rows(sql`SELECT id FROM password_tokens WHERE email = 'korban@contoh.test'`)).length).toBe(1);
+    const [a] = await db.rows<{ after: string }>(sql`SELECT a.after FROM audit_logs a JOIN clinics c ON c.id = a.clinic_id WHERE c.slug = 'klinik-asli' AND a.action = 'clinic.create'`);
+    expect(JSON.parse(a!.after)).toMatchObject({ via: "self_signup", signup_pending: true, released_pending: [{ slug: "klinik-duduk" }] });
+    // pemilik asli membuktikan email: klinik barunya tampil
+    await setPassword("korban@contoh.test");
+    expect((await app.inject("/v1/clinics/klinik-asli/public")).statusCode).toBe(200);
+  });
+
+  it("> 72 jam tanpa password: slug tertunda bisa diambil pendaftar lain", async () => {
+    expect((await signupReq(signupBody("klinik-slug-lama", "slug-lama@contoh.test"))).statusCode).toBe(201);
+    clock = new Date(clock.getTime() + 73 * 3600_000);
+    expect((await signupReq(signupBody("klinik-slug-lama", "slug-baru@contoh.test"))).statusCode).toBe(201);
+    expect((await db.rows(sql`SELECT id FROM staff WHERE email = 'slug-lama@contoh.test'`)).length).toBe(0);
+    // email lama juga bebas
+    expect((await signupReq(signupBody("klinik-slug-lain", "slug-lama@contoh.test"))).statusCode).toBe(201);
+  });
+
+  it("sudah membuat password → tidak tertunda lagi, tidak dibebaskan walau > 72 jam (409)", async () => {
+    expect((await signupReq(signupBody("klinik-terbukti", "terbukti@contoh.test"))).statusCode).toBe(201);
+    await setPassword("terbukti@contoh.test");
+    clock = new Date(clock.getTime() + 73 * 3600_000);
+    expect((await signupReq(signupBody("klinik-terbukti", "perebut@contoh.test"))).json().error).toBe("slug_taken");
+    expect((await signupReq(signupBody("klinik-perebut", "terbukti@contoh.test"))).json().error).toBe("email_taken");
+  });
+
+  it("penanda tersisa tetapi staf sudah punya password → DELETE bersyarat menolak, klinik utuh", async () => {
+    expect((await signupReq(signupBody("klinik-ganjil", "ganjil@contoh.test"))).statusCode).toBe(201);
+    await db.rows(sql`INSERT INTO staff_credentials (email, password_hash, failed_attempts, updated_at) VALUES ('ganjil@contoh.test', 'x', 0, ${clock.getTime()})`);
+    clock = new Date(clock.getTime() + 73 * 3600_000);
+    expect((await signupReq(signupBody("klinik-ganjil", "lain2@contoh.test"))).json().error).toBe("slug_taken");
+    expect((await db.rows(sql`SELECT id FROM clinics WHERE slug = 'klinik-ganjil'`)).length).toBe(1);
+  });
+
+  it("undangan staf dan kode undangan ke email yang diduduki klinik tertunda > 72 jam membebaskannya; < 72 jam tetap 409", async () => {
+    expect((await signupReq(signupBody("klinik-undang-1", "diundang@contoh.test"))).statusCode).toBe(201);
+    expect((await signupReq(signupBody("klinik-undang-2", "digabung@contoh.test"))).statusCode).toBe(201);
+    const admin = await staffToken("admin@drmetz.test");
+    expect((await call("POST", "/v1/staff/team", admin, { email: "diundang@contoh.test", name: "Diundang", role: "professional" })).statusCode).toBe(409);
+    clock = new Date(clock.getTime() + 73 * 3600_000);
+    const admin2 = await staffToken("admin@drmetz.test");
+    expect((await call("POST", "/v1/staff/team", admin2, { email: "diundang@contoh.test", name: "Diundang", role: "professional" })).statusCode).toBe(201);
+    const code = (await call("POST", "/v1/staff/team/join-code", admin2, { role: "professional" })).json().code as string;
+    expect((await joinReq({ code, name: "Digabung", email: "digabung@contoh.test" })).statusCode).toBe(201);
+    expect((await db.rows(sql`SELECT id FROM clinics WHERE slug IN ('klinik-undang-1', 'klinik-undang-2')`)).length).toBe(0);
+    const emails = (await db.rows<{ email: string; slug: string }>(sql`SELECT s.email, c.slug FROM staff s JOIN clinics c ON c.id = s.clinic_id WHERE s.email IN ('diundang@contoh.test', 'digabung@contoh.test')`)).map((r) => r.slug);
+    expect(emails).toEqual(["drmetz", "drmetz"]);
+  });
+});
+

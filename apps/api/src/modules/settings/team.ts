@@ -1,6 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { platformAdmins, staff, writeAudit, type Db } from "@aevia/db";
 import { AuthError } from "../auth/otp";
+import { releaseStalePending } from "./signup-pending";
 
 type Ctx = { db: Db; clinicId: string; actorId: string; now: Date };
 type Row = typeof staff.$inferSelect;
@@ -40,6 +41,8 @@ export async function addStaffMember(db: Db, clinicId: string, now: Date, body: 
 }
 
 export async function inviteStaff(c: Ctx, body: NewStaff) {
+  // email yang diduduki klinik pendaftaran mandiri tertunda > 72 jam tanpa password boleh diundang (klinik itu dihapus)
+  await releaseStalePending(c.db, c.now, { email: body.email });
   await assertStaffEmailFree(c.db, body.email);
   return addStaffMember(c.db, c.clinicId, c.now, body, { type: "staff", id: c.actorId });
 }

@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 import type { z } from "zod";
 import { DEFAULT_SKIN_PARAMETERS } from "@aevia/core";
-import { auditLogs, clinicSettings, clinics, staff, writeAudit, type Db } from "@aevia/db";
+import { SIGNUP_PENDING_KEY, auditLogs, clinicNotSignupPending, clinicSettings, clinics, staff, writeAudit, type Db } from "@aevia/db";
 import type { createClinicSchema } from "@aevia/core";
 import { AuthError } from "../auth/otp";
 import type { StorageProvider } from "../../storage";
@@ -25,7 +25,8 @@ export async function listClinics(db: Db) {
 }
 
 /** Siapa yang membuat klinik: admin platform (Admin → Klinik) atau sistem atas pendaftaran mandiri. */
-export type ClinicCreator = { type: "staff"; id: string } | { type: "system"; via: "self_signup" };
+/** Pendaftaran mandiri selalu menandai klinik `signup_pending` (tersembunyi dari publik sampai email dibuktikan). */
+export type ClinicCreator = { type: "staff"; id: string } | { type: "system"; via: "self_signup"; releasedPending?: { slug: string; created_at: string }[] };
 export interface NewClinic {
   slug: string;
   name: string;
@@ -46,7 +47,7 @@ export async function insertClinicWithAdmin(db: Db, now: Date, n: NewClinic, by:
   const d = db.db;
   const clinicId = crypto.randomUUID();
   const adminId = crypto.randomUUID();
-  const [inserted] = await d.batch([
+  const base = [
     d.insert(clinics).values({ id: clinicId, slug: n.slug, name: n.name, brandMode: n.brandMode, createdAt: now }).returning(),
     d.insert(staff).values({ id: adminId, clinicId, email: n.adminEmail, name: n.adminName, role: "clinic_admin", createdAt: now }),
     d.insert(clinicSettings).values({ clinicId, key: "skin_parameters", value: DEFAULT_SKIN_PARAMETERS }),
@@ -63,11 +64,15 @@ export async function insertClinicWithAdmin(db: Db, now: Date, n: NewClinic, by:
         name: n.name,
         brand_mode: n.brandMode,
         first_admin: { id: adminId, email: n.adminEmail },
-        ...(by.type === "system" ? { via: by.via } : {}),
+        ...(by.type === "system" ? { via: by.via, signup_pending: true, ...(by.releasedPending?.length ? { released_pending: by.releasedPending } : {}) } : {}),
       },
       at: now,
     }),
-  ]);
+  ] as const;
+  const [inserted] =
+    by.type === "system"
+      ? await d.batch([...base, d.insert(clinicSettings).values({ clinicId, key: SIGNUP_PENDING_KEY, value: { email: n.adminEmail, created_at: now.toISOString() }, createdAt: now })])
+      : await d.batch(base);
   return clinicView(inserted[0]!);
 }
 
@@ -145,6 +150,6 @@ export async function reviewAssistant(c: Ctx & { storage: StorageProvider }, cli
 }
 
 export async function resolveDomain(db: Db, host: string) {
-  const [c] = await db.db.select({ slug: clinics.slug }).from(clinics).where(and(eq(clinics.customDomain, host), eq(clinics.customDomainVerified, true)));
+  const [c] = await db.db.select({ slug: clinics.slug }).from(clinics).where(and(eq(clinics.customDomain, host), eq(clinics.customDomainVerified, true), clinicNotSignupPending));
   return c ?? null;
 }

@@ -42,10 +42,7 @@ export function SignupForm({ webUrl }: { webUrl: string }) {
           </p>
         </div>
         <p className="text-base text-body">
-          Halaman klinik Anda:{" "}
-          <a href={`${webUrl}/c/${s.done.slug}`} target="_blank" rel="noreferrer" className="font-semibold text-copper-ink underline underline-offset-4">
-            {host}/c/{s.done.slug}
-          </a>
+          Halaman klinik Anda nanti: <span className="font-semibold text-navy">{host}/c/{s.done.slug}</span>. Halaman ini baru tampil untuk pasien setelah Anda membuat password lewat link di email (bukti bahwa email ini milik Anda). Bila link tidak dipakai dalam 72 jam, alamat dan email ini bisa didaftarkan ulang.
         </p>
         <div className="border-t border-line pt-3">
           <Link href="/masuk" className={authLink}>Ke halaman masuk</Link>

@@ -5,14 +5,20 @@ import { clinicSettings, clinics, staff, writeAudit, type Db } from "@aevia/db";
 import { AuthError } from "../auth/otp";
 import { insertClinicWithAdmin } from "./admin";
 import { addStaffMember, assertStaffEmailFree } from "./team";
+import { releaseStalePending } from "./signup-pending";
 
 /** Jawaban untuk honeypot terisi: sama dengan galat validasi umum agar bot tidak belajar apa-apa. */
 const BOT = () => new AuthError(400, "bad_request", "Ada bagian yang belum terisi atau belum sesuai. Mohon periksa kembali.");
 
-/** Pendaftaran mandiri: klinik baru (mode co-brand) + pendaftar sebagai admin klinik pertama. Langsung aktif. */
+/**
+ * Pendaftaran mandiri: klinik baru (mode co-brand) + pendaftar sebagai admin klinik pertama. Langsung aktif untuk
+ * pendaftar, tetapi ditandai `signup_pending` (tersembunyi dari publik) sampai email dibuktikan lewat link password/OTP.
+ */
 export async function selfSignupClinic(db: Db, now: Date, body: ClinicSignupInput) {
   if (body.website) throw BOT();
-  return insertClinicWithAdmin(db, now, { slug: body.slug, name: body.clinic_name, brandMode: "cobrand", adminEmail: body.email, adminName: body.name }, { type: "system", via: "self_signup" });
+  // slug/email yang diduduki klinik tertunda > 72 jam tanpa password dibebaskan dulu; yang masih baru tetap 409
+  const releasedPending = await releaseStalePending(db, now, { slug: body.slug, email: body.email });
+  return insertClinicWithAdmin(db, now, { slug: body.slug, name: body.clinic_name, brandMode: "cobrand", adminEmail: body.email, adminName: body.name }, { type: "system", via: "self_signup", releasedPending });
 }
 
 // ---- Kode undangan staf ----
@@ -144,6 +150,7 @@ export async function joinWithCode(db: Db, secret: Uint8Array, now: Date, body: 
   const v = row.value as StoredJoinCode;
   if (statusOf(v, now).status !== "active" || !withinRoleLimits(v)) throw joinInvalid();
   if (!(await creatorActive(db, row.clinicId, v.created_by))) throw joinInvalid();
+  await releaseStalePending(db, now, { email: body.email });
   await assertStaffEmailFree(db, body.email);
 
   // Klaim satu pemakaian secara atomik: UPDATE bersyarat (kode sama, belum kedaluwarsa, kuota tersisa, dan pembuatnya

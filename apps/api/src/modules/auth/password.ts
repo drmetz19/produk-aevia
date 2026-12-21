@@ -2,7 +2,7 @@ import { createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from "no
 import { promisify } from "node:util";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Role } from "@aevia/core";
-import { passwordTokens, staffCredentials } from "@aevia/db";
+import { clearSignupPending, passwordTokens, staffCredentials } from "@aevia/db";
 import { AuthError } from "./otp";
 import { findStaffIdentity, type AuthCtx } from "./service";
 import { signToken, TOKEN_TTL_SECONDS } from "./tokens";
@@ -127,13 +127,16 @@ export async function setPasswordWithToken(ctx: AuthCtx, token: string, password
     .where(and(eq(passwordTokens.id, row.id), isNull(passwordTokens.usedAt)))
     .returning({ id: passwordTokens.id });
   if (claimed.length === 0) throw new AuthError(400, "link_invalid", LINK_INVALID);
-  await d.batch([
+  const ops = [
     d.update(passwordTokens).set({ usedAt: now }).where(and(eq(passwordTokens.email, row.email), isNull(passwordTokens.usedAt))),
     d
       .insert(staffCredentials)
       .values({ email: row.email, passwordHash, updatedAt: now })
       .onConflictDoUpdate({ target: staffCredentials.email, set: { passwordHash, failedAttempts: 0, lockedUntil: null, updatedAt: now } }),
-  ]);
+  ] as const;
+  // email terbukti: klinik pendaftaran mandiri milik email ini berhenti tertunda dan mulai tampil publik (atomik bersama password)
+  if (who.clinicId) await d.batch([...ops, clearSignupPending(ctx.db, who.clinicId, row.email)]);
+  else await d.batch(ops);
   return session(ctx, who);
 }
 

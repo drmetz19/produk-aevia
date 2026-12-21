@@ -143,7 +143,7 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Stor
         name: clinic.name,
         email_sent: sent,
         message: sent
-          ? "Klinik Anda sudah terdaftar. Cek email Anda untuk membuat password."
+          ? "Klinik Anda sudah terdaftar. Cek email Anda untuk membuat password; halaman klinik tampil untuk pasien setelah password dibuat."
           : "Klinik Anda sudah terdaftar, tetapi email belum terkirim. Gunakan \"Lupa atau belum punya password?\" di halaman masuk untuk meminta link baru.",
       });
     },
