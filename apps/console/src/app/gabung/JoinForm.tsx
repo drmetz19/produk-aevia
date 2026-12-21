@@ -7,6 +7,7 @@ import { authInput, authLabel, authLink, authPrimary } from "@/components/AuthSh
 
 export function JoinForm() {
   const [s, action, pending] = useActionState<JoinState, FormData>(joinClinicAction, {});
+  if (s.closed) return <JoinClosed />;
   if (s.done) {
     return (
       <div className="mt-6 space-y-4">
@@ -71,6 +72,20 @@ export function JoinForm() {
       <div className="flex flex-col border-t border-line pt-3">
         <Link href="/masuk" className={authLink}>Sudah punya akun? Masuk</Link>
         <Link href="/daftar" className={`${authLink} text-body`}>Daftarkan klinik baru</Link>
+      </div>
+    </div>
+  );
+}
+
+/** STAFF_JOIN_CODE mati di API. */
+export function JoinClosed() {
+  return (
+    <div className="mt-6 space-y-4">
+      <p role="status" className="rounded-md bg-sand px-4 py-3 text-base text-navy">
+        Belum dibuka. Gabung dengan kode undangan belum tersedia; minta admin klinik Anda mengundang lewat email.
+      </p>
+      <div className="border-t border-line pt-3">
+        <Link href="/masuk" className={authLink}>Kembali ke halaman masuk</Link>
       </div>
     </div>
   );

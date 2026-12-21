@@ -2,7 +2,7 @@ import type { MailMessage } from "../auth/otp-sender";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { createDb, seed, type Db } from "@aevia/db";
-import { buildApp } from "../../app";
+import { buildApp, envFlagOn } from "../../app";
 
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
@@ -18,8 +18,8 @@ beforeAll(async () => {
   await db.migrate();
   await seed(db);
   const base = { db, jwtSecret: SECRET, now: () => clock, consoleUrl: "http://console.test", otpSender: { send: async (m: MailMessage) => void mail.push(m) } };
-  app = await buildApp({ ...base, selfSignup: true });
-  appOff = await buildApp({ ...base, selfSignup: false });
+  app = await buildApp({ ...base, selfSignup: true, staffJoinCode: true });
+  appOff = await buildApp({ ...base, selfSignup: false, staffJoinCode: false });
   appDefault = await buildApp(base);
 });
 afterAll(async () => {
@@ -310,5 +310,47 @@ describe("pembatas laju menurut asal IP (tanpa CLIENT_IP_SECRET yang cocok)", ()
       const r = await raw("/v1/public/staff-join", { code: `RRRRR-RRR${"23456789AB"[i % 10]}${"CD"[i % 2]}`, name: "Tebak", email: `wrk${i}@contoh.test` }, { "cf-connecting-ip": "2a06:98c0:3600::103" });
       expect(r.statusCode).toBe(400);
     }
+  });
+});
+
+describe("penanda SELF_SIGNUP dan STAFF_JOIN_CODE", () => {
+  it("normalisasi: on/true/1 (huruf besar/kecil, spasi) nyala; selain itu atau kosong mati", () => {
+    for (const v of ["on", "ON", " true ", "True", "1"]) expect(envFlagOn(v), v).toBe(true);
+    for (const v of [undefined, "", "off", "false", "0", "yes", "aktif"]) expect(envFlagOn(v), String(v)).toBe(false);
+  });
+
+  it("dibaca dari env tiap permintaan: SELF_SIGNUP=true dan STAFF_JOIN_CODE=1 membuka; tanpa var tertutup", async () => {
+    const was = { s: process.env.SELF_SIGNUP, j: process.env.STAFF_JOIN_CODE };
+    try {
+      process.env.SELF_SIGNUP = "true";
+      process.env.STAFF_JOIN_CODE = "1";
+      expect((await appDefault.inject("/v1/public/clinic-signup")).json()).toEqual({ open: true });
+      expect((await appDefault.inject("/v1/public/staff-join")).json()).toEqual({ open: true });
+      delete process.env.SELF_SIGNUP;
+      delete process.env.STAFF_JOIN_CODE;
+      expect((await appDefault.inject("/v1/public/clinic-signup")).json()).toEqual({ open: false });
+      expect((await appDefault.inject("/v1/public/staff-join")).json()).toEqual({ open: false });
+    } finally {
+      if (was.s !== undefined) process.env.SELF_SIGNUP = was.s;
+      if (was.j !== undefined) process.env.STAFF_JOIN_CODE = was.j;
+    }
+  });
+
+  it("STAFF_JOIN_CODE mati: POST publik 404, GET open:false, endpoint join-code admin 404 (kode yang ada tidak bisa dipakai)", async () => {
+    const admin = await staffToken("admin@drmetz.test");
+    const code = (await call("POST", "/v1/staff/team/join-code", admin, { role: "professional" })).json().code as string;
+    const h = { authorization: `Bearer ${admin}` };
+    expect((await appOff.inject("/v1/public/staff-join")).json()).toEqual({ open: false });
+    const j = await withIpSecret(() => appOff.inject({ method: "POST", url: "/v1/public/staff-join", payload: { code, name: "Mati", email: "gabung-mati@contoh.test" }, headers: ipHeaders() }));
+    expect(j.statusCode).toBe(404);
+    expect((await db.rows(sql`SELECT id FROM staff WHERE email = 'gabung-mati@contoh.test'`)).length).toBe(0);
+    expect((await appOff.inject({ method: "GET", url: "/v1/staff/team/join-code", headers: h })).statusCode).toBe(404);
+    expect((await appOff.inject({ method: "POST", url: "/v1/staff/team/join-code", headers: h, payload: { role: "professional" } })).statusCode).toBe(404);
+    expect((await appOff.inject({ method: "DELETE", url: "/v1/staff/team/join-code", headers: h })).statusCode).toBe(404);
+    // non-admin tetap 403 lebih dulu (guard), tanpa login 401
+    expect((await appOff.inject({ method: "GET", url: "/v1/staff/team/join-code" })).statusCode).toBe(401);
+    // penanda nyala: kode yang sama berlaku
+    expect((await app.inject("/v1/public/staff-join")).json()).toEqual({ open: true });
+    expect((await joinReq({ code, name: "Nyala", email: "gabung-nyala@contoh.test" })).statusCode).toBe(201);
   });
 });

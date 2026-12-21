@@ -22,8 +22,10 @@
   "vars": {
     "NODE_ENV": "production",
     "STORAGE_DRIVER": "r2",
-    // Pendaftaran klinik mandiri di console /daftar ("on"/"off"). Tanpa var ini kode menganggapnya mati.
-    "SELF_SIGNUP": "on"
+    // Pendaftaran klinik mandiri di console /daftar ("on"/"off"; "true"/"1" juga nyala). Tanpa var ini kode menganggapnya mati.
+    "SELF_SIGNUP": "on",
+    // Gabung staf dengan kode undangan di console /gabung ("on"/"off"; "true"/"1" juga nyala). Tanpa var ini kode menganggapnya mati.
+    "STAFF_JOIN_CODE": "on"
   },
   "observability": { "enabled": true }
 }

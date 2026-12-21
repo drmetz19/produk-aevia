@@ -185,6 +185,7 @@ export interface JoinState {
   values?: { code: string; name: string; email: string };
   error?: string;
   problems?: string[];
+  closed?: boolean;
   done?: { clinic_name: string; email: string; message: string };
 }
 
@@ -197,6 +198,7 @@ export async function joinClinicAction(_p: JoinState, fd: FormData): Promise<Joi
   if (!values.code || !values.name || !values.email) return { values, error: "Ada bagian yang belum terisi." };
   const website = String(fd.get("website") ?? "");
   const r = await publicPost("/v1/public/staff-join", { ...values, ...(website ? { website } : {}) });
+  if (r.status === 404) return { closed: true };
   if (!r.ok) return { values, error: String(r.data.message ?? GENERIC), problems: r.data.details?.problems };
   return { done: { clinic_name: String(r.data.clinic_name), email: values.email, message: String(r.data.message) } };
 }

@@ -52,7 +52,7 @@ import * as vouch from "./vouchers";
 const idParam = z.object({ id: z.uuid() });
 const slugParam = z.object({ slug: z.string().min(1).max(64) });
 
-export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: StorageProvider; llmAvailable: () => boolean; selfSignup: () => boolean }> = async (app, { ctx, storage, llmAvailable, selfSignup }) => {
+export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: StorageProvider; llmAvailable: () => boolean; selfSignup: () => boolean; staffJoinCode: () => boolean }> = async (app, { ctx, storage, llmAvailable, selfSignup, staffJoinCode }) => {
   const clinicAdmin = requireRole(ctx.secret, ctx.now, "clinic_admin");
   const platformAdmin = requireRole(ctx.secret, ctx.now, "aevia_admin");
   const sc = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({
@@ -113,6 +113,7 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Stor
     reply.header("retry-after", String(r.retryAfterSeconds));
     return new AuthError(429, "too_many_requests", message);
   };
+  const notFound = () => new AuthError(404, "not_found", "Halaman yang Anda cari belum ditemukan.");
   const SIGNUP_LIMIT = "Terlalu banyak pendaftaran dari jaringan ini. Silakan coba lagi dalam satu jam.";
 
   app.get("/v1/public/clinic-signup", { schema: { tags: ["daftar"], summary: "Apakah pendaftaran klinik mandiri dibuka (penanda SELF_SIGNUP).", response: { 200: signupStatusSchema } } }, async () => ({ open: selfSignup() }));
@@ -120,7 +121,7 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Stor
     "/v1/public/clinic-signup",
     { schema: { tags: ["daftar"], summary: "Daftarkan klinik baru (tanpa login). Pendaftar menjadi admin klinik; link atur password dikirim ke email.", body: clinicSignupSchema, response: { 201: clinicSignupReceiptSchema } } },
     async (req, reply) => {
-      if (!selfSignup()) throw new AuthError(404, "not_found", "Halaman yang Anda cari belum ditemukan.");
+      if (!selfSignup()) throw notFound();
       const { ip, source } = clientIp(req);
       const strict = source !== "worker";
       const nowMs = ctx.now().getTime();
@@ -147,10 +148,12 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Stor
       });
     },
   );
+  app.get("/v1/public/staff-join", { schema: { tags: ["daftar"], summary: "Apakah gabung dengan kode undangan dibuka (penanda STAFF_JOIN_CODE).", response: { 200: signupStatusSchema } } }, async () => ({ open: staffJoinCode() }));
   app.post(
     "/v1/public/staff-join",
     { schema: { tags: ["daftar"], summary: "Bergabung ke klinik dengan kode undangan (tanpa login). Link atur password dikirim ke email.", body: staffJoinSchema, response: { 201: staffJoinReceiptSchema } } },
     async (req, reply) => {
+      if (!staffJoinCode()) throw notFound();
       const { ip, source } = clientIp(req);
       const nowMs = ctx.now().getTime();
       const ipLim = (source !== "worker" ? limits.joinIp : limits.joinIpLoose).take(ip, nowMs);
@@ -212,8 +215,11 @@ export const settingsRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Stor
   app.post("/v1/staff/team", { schema: { body: inviteBodySchema, response: { 201: teamMemberSchema } }, preHandler: clinicAdmin }, async (req, reply) =>
     reply.code(201).send(await team.inviteStaff(sc(req), req.body).then(async (m) => (await sendInviteLinkSafely(ctx, m.email), m))),
   );
-  const jc = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({ ...sc(req), secret: ctx.secret });
-  app.get("/v1/staff/team/join-code", { schema: { summary: "Status kode undangan staf klinik ini (kode asli tidak pernah ditampilkan ulang).", response: { 200: joinCodeViewSchema } }, preHandler: clinicAdmin }, async (req) => signup.getJoinCode(jc(req)));
+  const jc = (req: { principal?: { sub: string; clinic_id: string | null } }) => {
+    if (!staffJoinCode()) throw notFound();
+    return { ...sc(req), secret: ctx.secret };
+  };
+  app.get("/v1/staff/team/join-code", { schema: { summary: "Status kode undangan staf klinik ini (kode asli tidak pernah ditampilkan ulang). 404 bila STAFF_JOIN_CODE mati.", response: { 200: joinCodeViewSchema } }, preHandler: clinicAdmin }, async (req) => signup.getJoinCode(jc(req)));
   app.post("/v1/staff/team/join-code", { schema: { summary: "Buat kode undangan baru (menggantikan kode lama). Kode hanya tampil di jawaban ini.", body: joinCodeCreateSchema, response: { 201: joinCodeCreatedSchema } }, preHandler: clinicAdmin }, async (req, reply) =>
     reply.code(201).send(await signup.createJoinCode(jc(req), req.body)),
   );

@@ -16,6 +16,8 @@ export default async function Staf() {
   const res = await staffFetch("/v1/staff/team");
   const { members } = res.ok ? teamListSchema.parse(await res.json()) : { members: [] };
   const jres = await staffFetch("/v1/staff/team/join-code");
+  // 404 = penanda STAFF_JOIN_CODE mati di API: bagian Kode undangan disembunyikan.
+  const joinCodeOn = jres.status !== 404;
   const { join_code: jc } = jres.ok ? joinCodeViewSchema.parse(await jres.json()) : { join_code: null };
   return (
     <main className="mx-auto max-w-3xl px-4 py-10 md:px-8">
@@ -70,6 +72,7 @@ export default async function Staf() {
             </>
         </ActionForm>
       </section>
+      {joinCodeOn && (
       <section aria-labelledby="kode" className="mt-8 rounded-lg border border-line bg-white p-4 md:p-6">
         <h2 id="kode" className="text-xl font-semibold text-navy">Kode undangan</h2>
         <p className="mt-1 text-base text-body">
@@ -113,6 +116,7 @@ export default async function Staf() {
           </ActionForm>
         )}
       </section>
+      )}
     </main>
   );
 }
