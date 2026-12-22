@@ -34,6 +34,9 @@ export async function requireStaff(allowed?: Role[]) {
 export const fmtDate = (iso: string) =>
   new Date(iso).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }) + " WIB";
 
+/** ISO → nilai input datetime-local dalam WIB (UTC+7, tanpa musim panas). */
+export const wibLocal = (iso: string) => new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 16);
+
 /** URL berkas yang bisa dijangkau browser (driver lokal mengembalikan path relatif ke API). */
 export function publicFileUrl(url: string): string {
   if (/^https?:\/\//.test(url)) return url;

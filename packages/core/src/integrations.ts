@@ -31,6 +31,7 @@ export const WEBHOOK_EVENTS = [
   "consultation.requested",
   "consultation.accepted",
   "consultation.status_changed",
+  "consultation.updated",
   "plan.approved",
   "checkin.submitted",
   "progress.updated",

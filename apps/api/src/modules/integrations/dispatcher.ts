@@ -24,7 +24,7 @@ export interface DispatchResult {
   failed: number;
 }
 
-const PAYLOAD_KEYS = new Set(["version", "flagged", "status", "stage", "previous_stage", "mode"]);
+const PAYLOAD_KEYS = new Set(["version", "flagged", "status", "stage", "previous_stage", "mode", "changed"]);
 
 /** Payload minimal: hanya id (…_id), versi, status/fase, dan penanda flagged. Tanpa nama, email, telepon, atau data klinis. */
 export function minimalPayload(p: Record<string, unknown>): Record<string, string | number | boolean> {
