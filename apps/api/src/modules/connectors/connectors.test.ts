@@ -31,7 +31,7 @@ afterAll(async () => {
 });
 
 const code = (e: string) => [...sent].reverse().find((m) => m.email === e)!.code;
-const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, token: string | null, payload?: object, extra: Record<string, string> = {}) =>
+const call = (method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, token: string | null, payload?: object, extra: Record<string, string> = {}) =>
   app.inject({ method, url, payload, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra } });
 const staffToken = async (email: string) => {
   await call("POST", "/v1/staff/auth/otp", null, { email });
@@ -168,6 +168,20 @@ describe("KlinikSistem outbound", () => {
     expect(ov.connectors[0].last_sync_at).not.toBeNull();
     expect(ov.deliveries[0]).toMatchObject({ event_type: "consultation.accepted", status: "delivered", external_ref: "KS-1001" });
     expect((await run()).attempted).toBe(0); // tidak dikirim ulang
+  });
+
+  it("staf/jadwal/tautan diubah → consultation.updated dikirim dengan booking_id lama dan data terbaru", async () => {
+    const before = mock.bookings.length; // booking KS-1001 dari tes sebelumnya tetap ada di mock
+    const r = await call("PATCH", `/v1/staff/consultations/${k.consultationId}`, proA, { meeting_url: "https://meet.contoh.id/baru" });
+    expect(r.statusCode).toBe(200);
+    expect(await run()).toMatchObject({ delivered: 1, failed: 0 });
+    expect(mock.bookings).toHaveLength(before + 1);
+    const b = mock.bookings.at(-1)!;
+    expect(b.headers["x-aevia-event"]).toBe("consultation.updated");
+    expect(b.body).toMatchObject({ event: "consultation.updated", booking_id: "KS-1001", aevia_consultation_id: k.consultationId, meeting_url: "https://meet.contoh.id/baru", professional: { name: "dr. Metz" } });
+    expect(b.booking_id).toBe("KS-1001"); // diperbarui, bukan booking baru
+    const [c] = await rows<{ external_ref: string }>(sql`SELECT external_ref FROM consultations WHERE id = ${k.consultationId}`);
+    expect(c!.external_ref).toBe("KS-1001");
   });
 
   it("consultation.requested hanya dikirim bila diaktifkan; accepted berikutnya menautkan booking_id lama", async () => {
