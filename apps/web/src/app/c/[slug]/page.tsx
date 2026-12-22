@@ -15,7 +15,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const clinic = await fetchClinic(slug);
   if (!clinic) return { title: "Klinik tidak ditemukan" };
-  return { title: `${clinic.name} — Pendampingan kesehatan personal` };
+  const title = `${clinic.name} — Pendampingan kesehatan personal`;
+  // Templat layout tidak berlaku untuk page di segmen yang sama: whitelabel memakai judul absolut tanpa "AEVIA".
+  return { title: clinic.brand_mode === "whitelabel" ? { absolute: title } : title };
 }
 
 const steps = [
