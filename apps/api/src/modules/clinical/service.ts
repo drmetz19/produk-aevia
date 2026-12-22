@@ -63,6 +63,7 @@ export async function consultationDetail(c: Ctx, id: string) {
       .innerJoin(programs, and(eq(programs.id, consultationRequests.programId), eq(programs.clinicId, c.clinicId)))
       .where(and(eq(consultationRequests.clinicId, c.clinicId), eq(consultationRequests.id, k.requestId)));
     const [soap] = await tx.select().from(soapNotes).where(and(eq(soapNotes.clinicId, c.clinicId), eq(soapNotes.consultationId, id)));
+    const [pro] = await tx.select({ id: staff.id, name: staff.name }).from(staff).where(and(eq(staff.clinicId, c.clinicId), eq(staff.id, k.professionalId)));
     return {
       id: k.id,
       status: k.status,
@@ -70,6 +71,7 @@ export async function consultationDetail(c: Ctx, id: string) {
       meeting_url: k.meetingUrl,
       program_name: r?.name ?? "",
       patient: { id: k.patientId, email: p?.email ?? "" },
+      professional: pro ? { id: pro.id, name: pro.name } : null,
       photos_consent: await hasConsent(tx, c.clinicId, k.patientId, "photos"),
       assessment_visible: await hasConsent(tx, c.clinicId, k.patientId, "assessment"),
       soap: soapView(soap),
@@ -221,7 +223,8 @@ export async function auditFor(c: Ctx, consultationId: string) {
     const photos = await tx.select({ id: skinPhotos.id }).from(skinPhotos).where(and(eq(skinPhotos.clinicId, c.clinicId), eq(skinPhotos.consultationId, consultationId)));
     const rx = await tx.select({ id: prescriptions.id }).from(prescriptions).where(and(eq(prescriptions.clinicId, c.clinicId), eq(prescriptions.consultationId, consultationId)));
     const plans = await tx.select({ id: carePlans.id }).from(carePlans).where(and(eq(carePlans.clinicId, c.clinicId), eq(carePlans.consultationId, consultationId)));
-    const ids = new Set([soap?.id, skin?.id, ...photos.map((p) => p.id), ...rx.map((r) => r.id), ...plans.map((r) => r.id)].filter((x): x is string => Boolean(x)));
+    // Termasuk perubahan staf/jadwal/tautan konsultasi itu sendiri.
+    const ids = new Set([consultationId, soap?.id, skin?.id, ...photos.map((p) => p.id), ...rx.map((r) => r.id), ...plans.map((r) => r.id)].filter((x): x is string => Boolean(x)));
     if (!ids.size) return [];
     const rows = await tx
       .select({ a: auditLogs, name: staff.name })

@@ -88,6 +88,8 @@ export const consultationDetailSchema = z.object({
   meeting_url: z.string(),
   program_name: z.string(),
   patient: z.object({ id: z.string(), email: z.string() }),
+  /** Staf yang ditugaskan; null bila akunnya sudah tidak ditemukan. */
+  professional: z.object({ id: z.string(), name: z.string() }).nullable(),
   photos_consent: z.boolean(),
   assessment_visible: z.boolean(),
   soap: soapSchema,

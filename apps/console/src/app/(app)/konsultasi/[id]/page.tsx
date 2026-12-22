@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { EyeOff, Lock, Video } from "lucide-react";
-import { auditListSchema, consultationDetailSchema, patientDetailSchema, photoUrlSchema, skinSchema } from "@aevia/core";
-import { fmtDate, publicFileUrl, requireStaff, staffFetch } from "@/lib/api";
+import { assignableStaffSchema, auditListSchema, consultationDetailSchema, patientDetailSchema, photoUrlSchema, skinSchema } from "@aevia/core";
+import { fmtDate, publicFileUrl, requireStaff, staffFetch, wibLocal } from "@/lib/api";
+import { EditConsultationDialog } from "@/components/konsul/EditConsultationDialog";
 import { InternalBadge } from "@/components/Visibility";
 import { AnnotationEditor } from "./AnnotationEditor";
 import { PlanTab, RxTab } from "./PlanTabs";
@@ -39,6 +40,7 @@ const ACTION: Record<string, string> = {
   "plan.update": "Draf rencana diubah",
   "plan.sign": "Rencana ditandatangani",
   "plan.supersede": "Rencana digantikan versi baru",
+  "consultation.update": "Staf, jadwal, atau tautan konsultasi diubah",
 };
 const FIELD: Record<string, string> = {
   subjective: "Subjective (S)",
@@ -60,7 +62,12 @@ const FIELD: Record<string, string> = {
   content_type: "Jenis berkas",
   bytes: "Ukuran (byte)",
   consultation_id: "Konsultasi",
+  professional_name: "Staf yang ditugaskan",
+  scheduled_at: "Jadwal",
+  meeting_url: "Tautan pertemuan",
 };
+// Kunci teknis yang tidak perlu ditampilkan (nama staf sudah tampil lewat professional_name).
+const HIDDEN_KEYS = new Set(["professional_id"]);
 const humanKey = (k: string) => FIELD[k] ?? k.replace(/_/g, " ");
 
 function show(v: unknown): string {
@@ -79,8 +86,11 @@ function changed(before: unknown, after: unknown): { key: string; from: string; 
   const b = (before ?? {}) as Record<string, unknown>;
   const a = (after ?? {}) as Record<string, unknown>;
   return [...new Set([...Object.keys(b), ...Object.keys(a)])]
-    .filter((k) => JSON.stringify(b[k]) !== JSON.stringify(a[k]))
-    .map((k) => ({ key: humanKey(k), from: show(b[k]), to: show(a[k]) }));
+    .filter((k) => !HIDDEN_KEYS.has(k) && JSON.stringify(b[k]) !== JSON.stringify(a[k]))
+    .map((k) => {
+      const fmt = (v: unknown) => (k === "scheduled_at" && typeof v === "string" ? fmtDate(v) : show(v));
+      return { key: humanKey(k), from: fmt(b[k]), to: fmt(a[k]) };
+    });
 }
 
 export default async function Konsultasi({ params, searchParams }: Props) {
@@ -108,6 +118,10 @@ export default async function Konsultasi({ params, searchParams }: Props) {
 
   const dRes = await staffFetch(`/v1/staff/patients/${k.patient.id}`);
   const history = dRes.ok ? patientDetailSchema.parse(await dRes.json()).requests : [];
+  const canEdit = (k.status === "scheduled" || k.status === "no_show") && k.professional?.id === me.id;
+  const sRes = canEdit ? await staffFetch("/v1/staff/assignable-staff") : null;
+  const sParsed = sRes?.ok ? assignableStaffSchema.safeParse(await sRes.json()) : null;
+  const assignable = sParsed?.success ? sParsed.data.staff.map((x) => ({ id: x.id, name: x.name })) : [];
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 md:px-8">
@@ -124,6 +138,22 @@ export default async function Konsultasi({ params, searchParams }: Props) {
             <a href={k.meeting_url} rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-2 text-base font-semibold text-copper-ink underline underline-offset-4">
               <Video aria-hidden="true" size={18} strokeWidth={1.75} /> Buka ruang konsultasi
             </a>
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="text-[13px] font-medium text-body">Staf yang ditugaskan</p>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-base font-semibold text-navy">{k.professional?.name ?? "Belum ada"}{k.professional?.id === me.id ? " (saya)" : ""}</p>
+                {canEdit && (
+                  <EditConsultationDialog
+                    consultationId={k.id}
+                    back={`/konsultasi/${k.id}`}
+                    staff={assignable}
+                    professional={k.professional}
+                    scheduledLocal={wibLocal(k.scheduled_at)}
+                    meetingUrl={k.meeting_url}
+                  />
+                )}
+              </div>
+            </div>
           </section>
           <section className={cardCls}>
             <p className={eyebrow}>Persetujuan</p>

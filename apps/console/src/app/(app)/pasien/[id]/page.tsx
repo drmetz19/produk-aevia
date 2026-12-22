@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { EyeOff, Ticket } from "lucide-react";
-import { PROGRESS_EMPTY, SKIN_CONDITION_LABEL, areaLabel, intakeLines, intakeLinks, patientDetailSchema, progressSchema, resultSchema, staffContactSchema } from "@aevia/core";
+import { PROGRESS_EMPTY, SKIN_CONDITION_LABEL, areaLabel, assignableStaffSchema, intakeLines, intakeLinks, patientDetailSchema, progressSchema, resultSchema, staffContactSchema } from "@aevia/core";
 import { ProgressCard } from "@aevia/ui/progress";
 import { z } from "zod";
-import { fmtDate, requireStaff, staffFetch } from "@/lib/api";
+import { fmtDate, requireStaff, staffFetch, wibLocal } from "@/lib/api";
+import { EditConsultationDialog } from "@/components/konsul/EditConsultationDialog";
 import { AcceptDialog } from "./AcceptDialog";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ info?: string; tab?: string }> };
@@ -30,6 +31,12 @@ export default async function Pasien({ params, searchParams }: Props) {
   const iRes = showProgress ? null : await staffFetch(`/v1/staff/patients/${id}/intake`);
   const iParsed = iRes?.ok ? z.object({ contact: staffContactSchema.nullable() }).safeParse(await iRes.json()) : null;
   const intake = iParsed?.success ? iParsed.data.contact : null;
+  // Pilihan "Staf yang ditugaskan" (profesional aktif), hanya bila ada permintaan untuk diterima/diubah.
+  const needStaff = !showProgress && d.requests.some((r) => r.status === "submitted" || r.consultation);
+  const sRes = needStaff ? await staffFetch("/v1/staff/assignable-staff") : null;
+  const sParsed = sRes?.ok ? assignableStaffSchema.safeParse(await sRes.json()) : null;
+  const assignable = sParsed?.success ? sParsed.data.staff.map((x) => ({ id: x.id, name: x.name })) : [];
+  const OPEN = new Set(["scheduled", "no_show"]);
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 md:px-8">
@@ -39,6 +46,9 @@ export default async function Pasien({ params, searchParams }: Props) {
       <p className="mt-1 text-base text-body">Terdaftar {fmtDate(d.patient.created_at)}</p>
       {info === "diterima" && (
         <p role="status" className="mt-4 rounded-md bg-sand px-4 py-3 text-base text-navy">Selesai. Konsultasi sudah dijadwalkan dan pasien dapat melihatnya.</p>
+      )}
+      {info === "diubah" && (
+        <p role="status" className="mt-4 rounded-md bg-sand px-4 py-3 text-base text-navy">Selesai. Perubahan konsultasi tersimpan.</p>
       )}
 
       <nav aria-label="Bagian pasien" className="mt-6 flex gap-2">
@@ -197,13 +207,31 @@ export default async function Pasien({ params, searchParams }: Props) {
                 <p className="mt-3 flex gap-2 text-base text-body"><EyeOff aria-hidden="true" size={20} strokeWidth={1.5} className="mt-0.5 shrink-0" />Isi persiapan disembunyikan karena persetujuan assessment tidak aktif.</p>
               )}
               {r.consultation && (
-                <p className="mt-3 text-base text-navy">
-                  Terjadwal {fmtDate(r.consultation.scheduled_at)} ·{" "}
-                  <Link href={`/konsultasi/${r.consultation.id}`} className="font-semibold underline underline-offset-4">Buka catatan konsultasi</Link> ·{" "}
-                  <a href={r.consultation.meeting_url} rel="noopener noreferrer" className="font-semibold underline underline-offset-4">Tautan pertemuan</a>
-                </p>
+                <>
+                  <p className="mt-3 text-base text-navy">
+                    Terjadwal {fmtDate(r.consultation.scheduled_at)} ·{" "}
+                    <Link href={`/konsultasi/${r.consultation.id}`} className="font-semibold underline underline-offset-4">Buka catatan konsultasi</Link> ·{" "}
+                    <a href={r.consultation.meeting_url} rel="noopener noreferrer" className="font-semibold underline underline-offset-4">Tautan pertemuan</a>
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <p className="text-base text-navy">
+                      <span className="text-[13px] font-medium text-body">Staf yang ditugaskan: </span>
+                      <span className="font-semibold">{r.consultation.professional?.name ?? "Belum ada"}</span>
+                    </p>
+                    {OPEN.has(r.consultation.status) && (me.role === "clinic_admin" || me.id === r.consultation.professional?.id) && (
+                      <EditConsultationDialog
+                        consultationId={r.consultation.id}
+                        back={`/pasien/${d.patient.id}`}
+                        staff={assignable}
+                        professional={r.consultation.professional}
+                        scheduledLocal={wibLocal(r.consultation.scheduled_at)}
+                        meetingUrl={r.consultation.meeting_url}
+                      />
+                    )}
+                  </div>
+                </>
               )}
-              {r.status === "submitted" && <div className="mt-4"><AcceptDialog requestId={r.id} patientId={d.patient.id} /></div>}
+              {r.status === "submitted" && <div className="mt-4"><AcceptDialog requestId={r.id} patientId={d.patient.id} staff={assignable} meId={me.id} /></div>}
             </article>
           ))}
         </section>

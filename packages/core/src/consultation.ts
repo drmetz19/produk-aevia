@@ -82,12 +82,36 @@ export const queueItemSchema = z.object({
 });
 export const queueSchema = z.object({ items: z.array(queueItemSchema) });
 
+const scheduledAtSchema = z.iso.datetime({ offset: true, error: "Tanggal dan jam konsultasi belum sesuai." });
+const meetingUrlSchema = z.url({ protocol: /^https$/, error: "Tautan pertemuan harus diawali https://" }).max(500);
+const professionalIdSchema = z.uuid({ error: "Staf yang ditugaskan belum sesuai. Pilih dari daftar ya." });
+
 export const acceptBodySchema = z.object({
-  scheduled_at: z.iso.datetime({ offset: true, error: "Tanggal dan jam konsultasi belum sesuai." }),
-  meeting_url: z
-    .url({ protocol: /^https$/, error: "Tautan pertemuan harus diawali https://" })
-    .max(500),
+  scheduled_at: scheduledAtSchema,
+  meeting_url: meetingUrlSchema,
+  /** Staf yang ditugaskan. Kosong = staf yang menekan "Terima". */
+  professional_id: professionalIdSchema.optional(),
 });
+
+/** Ubah konsultasi yang sudah dijadwalkan: hanya isian yang dikirim yang berubah. */
+export const consultationUpdateBodySchema = z
+  .object({
+    professional_id: professionalIdSchema.optional(),
+    scheduled_at: scheduledAtSchema.optional(),
+    meeting_url: meetingUrlSchema.optional(),
+  })
+  .refine((b) => b.professional_id !== undefined || b.scheduled_at !== undefined || b.meeting_url !== undefined, {
+    error: "Belum ada yang diubah.",
+  });
+export type ConsultationUpdateBody = z.infer<typeof consultationUpdateBodySchema>;
+
+/** Staf yang dapat ditugaskan menjalankan konsultasi (profesional aktif di klinik ini). */
+export const assignableStaffSchema = z.object({
+  staff: z.array(z.object({ id: z.string(), name: z.string(), role: z.enum(["professional", "clinic_admin"]) })),
+});
+export const assignedStaffSchema = z.object({ id: z.string(), name: z.string() });
+/** Konsultasi seperti yang dilihat staf: termasuk staf yang ditugaskan (tidak ditampilkan ke pasien). */
+export const staffConsultationSchema = consultationSchema.extend({ professional: assignedStaffSchema.nullable() });
 
 export const patientDetailSchema = z.object({
   patient: z.object({ id: z.string(), email: z.string(), created_at: z.string() }),
@@ -106,7 +130,7 @@ export const patientDetailSchema = z.object({
       program_name: z.string(),
       created_at: z.string(),
       prep: prepSchema.nullable(),
-      consultation: consultationSchema.nullable(),
+      consultation: staffConsultationSchema.nullable(),
       voucher_code: z.string().nullable(),
     }),
   ),

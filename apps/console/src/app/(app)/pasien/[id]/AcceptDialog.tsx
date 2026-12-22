@@ -3,7 +3,13 @@
 import { useActionState, useRef } from "react";
 import { acceptRequestAction, type AcceptState } from "../../../actions";
 
-export function AcceptDialog({ requestId, patientId }: { requestId: string; patientId: string }) {
+type Option = { id: string; name: string };
+
+/**
+ * `staff`: profesional aktif yang dapat ditugaskan. Bawaan: saya sendiri bila saya profesional;
+ * admin klinik wajib memilih (admin tidak menjalankan konsultasi). Daftar kosong → atas nama yang menerima.
+ */
+export function AcceptDialog({ requestId, patientId, staff, meId }: { requestId: string; patientId: string; staff: Option[]; meId: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [state, action, pending] = useActionState<AcceptState, FormData>(acceptRequestAction, {});
   const input = "mt-1 w-full rounded-md border border-line bg-ivory px-4 py-3 text-base text-navy";
@@ -17,6 +23,17 @@ export function AcceptDialog({ requestId, patientId }: { requestId: string; pati
         <form action={action} className="mt-4 space-y-4">
           <input type="hidden" name="request_id" value={requestId} />
           <input type="hidden" name="patient_id" value={patientId} />
+          {staff.length > 0 && (
+            <div>
+              <label htmlFor={`p-${requestId}`} className="block text-[13px] font-medium text-navy">Staf yang ditugaskan</label>
+              <select id={`p-${requestId}`} name="professional_id" required defaultValue={staff.some((x) => x.id === meId) ? meId : ""} className={input}>
+                <option value="" disabled>Pilih staf</option>
+                {staff.map((x) => (
+                  <option key={x.id} value={x.id}>{x.id === meId ? `${x.name} (saya)` : x.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label htmlFor={`w-${requestId}`} className="block text-[13px] font-medium text-navy">Tanggal dan jam (WIB)</label>
             <input id={`w-${requestId}`} name="scheduled_local" type="datetime-local" required className={input} />
