@@ -24,6 +24,10 @@ import {
   patientAccountSearchQuerySchema,
   patientAccountListSchema,
   quickAccountLinkSchema,
+  activeBodySchema,
+  branchInputSchema,
+  staffBranchListSchema,
+  staffBranchSchema,
 } from "@aevia/core";
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyRequest } from "fastify";
@@ -34,6 +38,7 @@ import type { AuthCtx } from "../auth/service";
 import type { StorageProvider } from "../../storage";
 import { TokenBucketLimiter } from "../integrations/rate-limit";
 import * as svc from "./service";
+import * as admin from "./admin";
 
 /**
  * IP klien untuk pembatas laju. Header x-aevia-client-ip (diteruskan web/console) HANYA dipercaya bila disertai
@@ -220,6 +225,29 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
     "/v1/staff/recommendation-templates",
     { schema: { tags: ["cabang"], summary: "Atur template rekomendasi (admin klinik).", body: recommendationTemplatesSchema, response: { 200: recommendationTemplatesViewSchema } }, preHandler: requireRole(ctx.secret, ctx.now, "clinic_admin") },
     async (req) => svc.saveRecommendationTemplates(sc(req), req.body.items),
+  );
+  // ---- Admin klinik: kelola cabang (tanpa hapus; nonaktifkan saja). Slug dibuat dari nama lalu tetap. ----
+  const clinicAdmin = requireRole(ctx.secret, ctx.now, "clinic_admin");
+  const ac = (req: { principal?: { sub: string; clinic_id: string | null } }) => ({ db: ctx.db, clinicId: req.principal!.clinic_id!, actorId: req.principal!.sub, now: ctx.now() });
+  app.get(
+    "/v1/staff/branches",
+    { schema: { tags: ["cabang"], summary: "Semua cabang klinik, termasuk yang nonaktif (admin klinik).", response: { 200: staffBranchListSchema } }, preHandler: clinicAdmin },
+    async (req) => ({ branches: await admin.listBranches(ac(req)) }),
+  );
+  app.post(
+    "/v1/staff/branches",
+    { schema: { tags: ["cabang"], summary: "Tambah cabang (admin klinik). Slug dibuat dari nama dan tidak berubah sesudahnya.", body: branchInputSchema, response: { 201: staffBranchSchema, 409: errorSchema } }, preHandler: clinicAdmin },
+    async (req, reply) => reply.code(201).send(await admin.createBranch(ac(req), req.body)),
+  );
+  app.put(
+    "/v1/staff/branches/:id",
+    { schema: { tags: ["cabang"], summary: "Ubah isian cabang (admin klinik). Slug tetap agar QR yang sudah dicetak tetap berlaku.", params: idParam, body: branchInputSchema, response: { 200: staffBranchSchema, 404: errorSchema } }, preHandler: clinicAdmin },
+    async (req) => admin.updateBranch(ac(req), req.params.id, req.body),
+  );
+  app.patch(
+    "/v1/staff/branches/:id",
+    { schema: { tags: ["cabang"], summary: "Aktifkan/nonaktifkan cabang (admin klinik). Cabang nonaktif tidak tampil di Form Cepat.", params: idParam, body: activeBodySchema, response: { 200: staffBranchSchema, 404: errorSchema } }, preHandler: clinicAdmin },
+    async (req) => admin.setBranchActive(ac(req), req.params.id, req.body.active),
   );
   // Pasien: hasil analisa miliknya sendiri, hanya-baca. clinic_id dan patient_id selalu dari token, bukan dari permintaan.
   const patientGuard = requireRole(ctx.secret, ctx.now, "patient");

@@ -109,6 +109,34 @@ export async function deleteProgram(_p: SettingsState, fd: FormData): Promise<Se
   return done(await call("DELETE", `/v1/staff/programs/${str(fd, "id")}`), "Program dihapus.", "/pengaturan/program");
 }
 
+/** Cabang klinik: kosong → null (API menormalkan WhatsApp ke 62… dan memeriksa tautan peta). Slug tidak dikirim: dibuat API dari nama dan tetap. */
+function branchBody(fd: FormData) {
+  const opt = (k: string) => str(fd, k) || null;
+  const sort = str(fd, "sort");
+  return {
+    name: str(fd, "name"),
+    kind: str(fd, "kind") === "online" ? "online" : "offline",
+    address: opt("address"),
+    whatsapp: opt("whatsapp"),
+    maps_url: opt("maps_url"),
+    hours: opt("hours"),
+    ...(sort === "" ? {} : { sort: Number(sort) }),
+    active: str(fd, "active") === "on",
+  };
+}
+export async function saveBranch(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const id = str(fd, "id");
+  const r = id ? await call("PUT", `/v1/staff/branches/${encodeURIComponent(id)}`, branchBody(fd)) : await call("POST", "/v1/staff/branches", branchBody(fd));
+  if (r.ok) revalidatePath("/pendaftaran");
+  return done(r, id ? "Cabang diperbarui." : "Cabang ditambahkan dan langsung tampil di Form Cepat bila aktif.", "/pengaturan/cabang");
+}
+export async function setBranchActive(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const active = str(fd, "active") === "true";
+  const r = await call("PATCH", `/v1/staff/branches/${encodeURIComponent(str(fd, "id"))}`, { active });
+  if (r.ok) revalidatePath("/pendaftaran");
+  return done(r, active ? "Cabang diaktifkan dan tampil lagi di Form Cepat." : "Cabang dinonaktifkan. Cabang ini tidak tampil di Form Cepat; data pendaftarannya tetap tersimpan.", "/pengaturan/cabang");
+}
+
 export async function createVoucher(_p: SettingsState, fd: FormData): Promise<SettingsState> {
   const quota = str(fd, "max_uses");
   const day = str(fd, "expires_on");
