@@ -93,6 +93,8 @@ export default async function Pendaftaran({ searchParams }: Props) {
   const qs = new URLSearchParams({ ...(q.cabang ? { branch: q.cabang } : {}), ...(status ? { status } : {}) });
   const res = await staffFetch(`/v1/staff/quick-registrations?${qs}`);
   const data = res.ok ? staffQuickRegistrationListSchema.parse(await res.json()) : { items: [], summary: [] };
+  // Cabang nonaktif tetap tampil di filter (riwayat), tapi tidak bisa dipilih untuk pendaftaran baru atau dibagikan tautannya.
+  const activeBranches = data.summary.filter((b) => b.active);
   const tr = await staffFetch("/v1/staff/recommendation-templates");
   const templates = tr.ok ? recommendationTemplatesViewSchema.parse(await tr.json()).items : [];
   const href = (cabang?: string, st?: string) => {
@@ -144,8 +146,8 @@ export default async function Pendaftaran({ searchParams }: Props) {
             </div>
           </div>
           <QuickIntakeForm
-            branches={data.summary.map((b) => ({ slug: b.branch_slug, name: b.branch_name }))}
-            defaultBranch={q.cabang ?? data.summary.find((b) => b.kind === "offline")?.branch_slug}
+            branches={activeBranches.map((b) => ({ slug: b.branch_slug, name: b.branch_name }))}
+            defaultBranch={activeBranches.find((b) => b.branch_slug === q.cabang)?.branch_slug ?? activeBranches.find((b) => b.kind === "offline")?.branch_slug}
           />
         </section>
 
@@ -159,7 +161,7 @@ export default async function Pendaftaran({ searchParams }: Props) {
             </div>
           </div>
           <ul className="mt-5 space-y-3">
-            {data.summary.map((b) => {
+            {activeBranches.map((b) => {
               const url = linkOf(b.branch_slug);
               const Icon = b.kind === "online" ? Video : MapPin;
               return (

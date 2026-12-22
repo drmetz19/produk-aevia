@@ -16,6 +16,54 @@ export const publicBranchSchema = z.object({
 export type PublicBranch = z.infer<typeof publicBranchSchema>;
 export const publicBranchListSchema = z.object({ branches: z.array(publicBranchSchema) });
 
+/** Cabang versi admin klinik (termasuk yang nonaktif). Slug tetap sejak dibuat agar QR yang sudah dicetak tetap berlaku. */
+export const staffBranchSchema = publicBranchSchema.extend({
+  id: z.string(),
+  active: z.boolean(),
+  sort: z.number().int(),
+  created_at: z.string(),
+});
+export type StaffBranch = z.infer<typeof staffBranchSchema>;
+export const staffBranchListSchema = z.object({ branches: z.array(staffBranchSchema) });
+
+/** Teks opsional: kosong/spasi saja → null. */
+const optText = (max: number, msg: string) =>
+  z
+    .string()
+    .trim()
+    .max(max, msg)
+    .nullish()
+    .transform((v) => (v ? v : null));
+
+/**
+ * Isian cabang oleh admin klinik. Slug TIDAK termasuk: dibuat dari nama saat cabang dibuat, lalu tetap.
+ * WhatsApp dinormalkan ke 62…; tautan peta hanya http(s); jam buka teks bebas pendek.
+ */
+export const branchInputSchema = z.object({
+  name: z.string().trim().min(2, "Nama cabang minimal 2 karakter.").max(80, "Nama cabang maksimal 80 karakter."),
+  kind: z.enum(BRANCH_KINDS, { error: "Jenis cabang belum dikenal." }).default("offline"),
+  address: optText(300, "Alamat maksimal 300 karakter."),
+  whatsapp: z
+    .string()
+    .trim()
+    .max(32, "Nomor WhatsApp belum sesuai. Contoh: 0812 3456 7890.")
+    .nullish()
+    .transform((v, ctx) => {
+      if (!v) return null;
+      const n = normalizePhone(v);
+      if (!n) {
+        ctx.addIssue({ code: "custom", message: "Nomor WhatsApp belum sesuai. Contoh: 0812 3456 7890." });
+        return z.NEVER;
+      }
+      return n;
+    }),
+  maps_url: optText(500, "Tautan peta maksimal 500 karakter.").refine((v) => v === null || /^https?:\/\/[^\s<>"']+$/i.test(v), "Tautan peta harus diawali http:// atau https://."),
+  hours: optText(120, "Jam buka maksimal 120 karakter."),
+  sort: z.number().int().min(0, "Urutan minimal 0.").max(999, "Urutan maksimal 999.").optional(),
+  active: z.boolean().default(true),
+});
+export type BranchInput = z.infer<typeof branchInputSchema>;
+
 /** Layanan yang bisa dipilih di Form Cepat (umum, tanpa klaim hasil). */
 export const QUICK_SERVICES = ["konsultasi-kulit", "konsultasi-healthy-aging", "komposisi-tubuh", "perawatan-wajah", "lainnya"] as const;
 export type QuickService = (typeof QUICK_SERVICES)[number];
@@ -279,7 +327,7 @@ export type StaffQuickRegistration = z.infer<typeof staffQuickRegistrationSchema
 export const staffQuickRegistrationListSchema = z.object({
   items: z.array(staffQuickRegistrationSchema),
   /** Ringkasan per cabang (semua status) untuk tab filter di console. */
-  summary: z.array(z.object({ branch_slug: z.string(), branch_name: z.string(), kind: z.enum(BRANCH_KINDS), total: z.number().int(), new: z.number().int() })),
+  summary: z.array(z.object({ branch_slug: z.string(), branch_name: z.string(), kind: z.enum(BRANCH_KINDS), active: z.boolean(), total: z.number().int(), new: z.number().int() })),
 });
 export const quickRegistrationListQuerySchema = z.object({
   branch: z.string().max(48).optional(),
