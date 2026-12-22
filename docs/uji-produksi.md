@@ -47,8 +47,11 @@ Klinik DrMetz punya 3 cabang: **DrMetz Bhayangkara**, **DrMetz Cibadak**, **DrMe
 
 ### 1b. Buat QR untuk meja resepsionis / brosur
 
-Console belum membuat gambar QR untuk Form Cepat; buat sendiri dengan pembuat QR mana saja dari alamat ini
-(tambahkan `&via=qr` di belakang supaya console mencatat pendaftar datang dari scan QR):
+Console → **Pengaturan** → **Cabang** → pada cabang klik **Cetak QR**. Pilih ukuran kertas (A5/A4) lalu cetak.
+Poster berisi nama klinik, nama cabang, QR, dan alamat di bawah ini (sudah memuat `&via=qr`, jadi console mencatat
+pendaftar datang dari scan QR):
+
+- [ ] Poster tercetak 1 halaman, QR tajam, nama cabang benar.
 
 | Cabang | Alamat untuk QR |
 | --- | --- |
