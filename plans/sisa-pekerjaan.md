@@ -47,13 +47,13 @@ Status: MVP 12/12 fase selesai. Platform berjalan di **Cloudflare Workers + D1 +
 
 ## D. Keputusan dr. Metz / bisnis (menyusul)
 
-- [ ] **Harga & isi paket DrMetz** — produksi masih memakai angka contoh seed: Konsultasi Healthy Aging Rp450.000 · Pendampingan Kulit 8 Minggu Rp1.850.000 · Komposisi Tubuh 12 Minggu Rp2.950.000 (ubah di console → Pengaturan → Program)
-- [ ] Tinjauan klinis bank pertanyaan assessment v0 (tidur, energi, aktivitas, stres, kulit, tujuan)
-- [ ] Parameter default analisis kulit (Melasma & hiperpigmentasi, Eritema vaskular, Komedo & porfirin, TEWL & dehidrasi, Overall skin score)
+- [x] **Harga DrMetz**: tetap "Segera hadir" (Dokter 2026-12-22). Isi paket mengikuti 3 program contoh. Catatan lama: — produksi masih memakai angka contoh seed: Konsultasi Healthy Aging Rp450.000 · Pendampingan Kulit 8 Minggu Rp1.850.000 · Komposisi Tubuh 12 Minggu Rp2.950.000 (ubah di console → Pengaturan → Program)
+- [x] Tinjauan klinis bank pertanyaan assessment v0 (tidur, energi, aktivitas, stres, kulit, tujuan) — disetujui Dokter 2026-12-22
+- [x] Parameter default analisis kulit (disetujui Dokter 2026-12-22) (Melasma & hiperpigmentasi, Eritema vaskular, Komedo & porfirin, TEWL & dehidrasi, Overall skin score)
 - [ ] Kriteria verifikasi profesional
 - [ ] Standar minimum lintas klinik (sebelum klinik partner ke-2)
 - [ ] Model afiliasi
-- [ ] Nama asisten klinik (default "Sovia"; nama baru perlu persetujuan admin AEVIA)
+- [x] Nama asisten klinik: tetap "Sovia" (Dokter 2026-12-22)
 
 ## E. Integrasi pihak ketiga
 
