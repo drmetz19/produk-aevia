@@ -116,6 +116,10 @@ describe("admin klinik mengelola cabang", () => {
     expect(off.json().active).toBe(false);
     expect(await publicSlugs("drmetz")).not.toContain("cabang-sementara");
     expect((await call("GET", "/v1/staff/branches", t)).json().branches.find((x: { id: string }) => x.id === b.id).active).toBe(false);
+    // Daftar pendaftaran staf menandai cabang nonaktif, agar console tidak menawarkannya di form admin.
+    const sum = (await call("GET", "/v1/staff/quick-registrations", t)).json().summary as { branch_slug: string; active: boolean }[];
+    expect(sum.find((x) => x.branch_slug === "cabang-sementara")?.active).toBe(false);
+    expect(sum.find((x) => x.branch_slug === "bhayangkara")?.active).toBe(true);
     const reg = await app.inject({ method: "POST", url: "/v1/clinics/drmetz/quick-registrations", payload: { branch: "cabang-sementara", name: "Uji", phone: "0812 7777 2222", service: "konsultasi-kulit", consent_contact: true }, remoteAddress: "7.7.7.8" });
     expect(reg.statusCode).toBe(404);
     // idempoten: menonaktifkan lagi tidak menulis audit ganda

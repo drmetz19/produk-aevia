@@ -327,7 +327,7 @@ export type StaffQuickRegistration = z.infer<typeof staffQuickRegistrationSchema
 export const staffQuickRegistrationListSchema = z.object({
   items: z.array(staffQuickRegistrationSchema),
   /** Ringkasan per cabang (semua status) untuk tab filter di console. */
-  summary: z.array(z.object({ branch_slug: z.string(), branch_name: z.string(), kind: z.enum(BRANCH_KINDS), total: z.number().int(), new: z.number().int() })),
+  summary: z.array(z.object({ branch_slug: z.string(), branch_name: z.string(), kind: z.enum(BRANCH_KINDS), active: z.boolean(), total: z.number().int(), new: z.number().int() })),
 });
 export const quickRegistrationListQuerySchema = z.object({
   branch: z.string().max(48).optional(),
