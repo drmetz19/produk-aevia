@@ -14,8 +14,8 @@ export interface KsConfig extends Record<string, unknown> {
   push_requested?: boolean;
 }
 
-/** Event yang didorong ke KlinikSistem: accepted selalu; requested bila diaktifkan klinik. */
-export const KS_EVENTS = (c: KsConfig) => (c.push_requested ? ["consultation.accepted", "consultation.requested"] : ["consultation.accepted"]);
+/** Event yang didorong ke KlinikSistem: accepted dan updated (staf/jadwal/tautan diubah) selalu; requested bila diaktifkan klinik. */
+export const KS_EVENTS = (c: KsConfig) => ["consultation.accepted", "consultation.updated", ...(c.push_requested ? ["consultation.requested"] : [])];
 
 export async function fanOutConnectors(tx: Tx, clinicId: string, pending: { id: string; type: string }[], now: Date): Promise<void> {
   const [con] = await tx.select().from(clinicConnectors).where(and(eq(clinicConnectors.clinicId, clinicId), eq(clinicConnectors.kind, "kliniksistem")));

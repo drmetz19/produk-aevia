@@ -2,7 +2,7 @@
 
 KlinikSistem adalah aplikasi manajemen klinik DrMetz (peran Admin/Dokter/Staf, booking dengan deteksi bentrok jadwal dokter, status kunjungan, pembayaran, CRM). Aplikasi ini tidak punya API publik yang dikenal, jadi **AEVIA mendefinisikan kontraknya** di dokumen ini. KlinikSistem (atau lapisan tipis di depannya) menerapkan dua sisi:
 
-1. **Outbound** (AEVIA → KlinikSistem): AEVIA mendorong booking saat konsultasi diterima.
+1. **Outbound** (AEVIA → KlinikSistem): AEVIA mendorong booking saat konsultasi diterima, dan mengirim ulang booking yang sama saat staf, jadwal, atau tautan konsultasi diubah.
 2. **Inbound** (KlinikSistem → AEVIA): KlinikSistem melaporkan status kunjungan dan pembayaran.
 
 Peran `Admin/Dokter/Staf` di KlinikSistem tidak dipetakan ke AEVIA; yang dipetakan hanya booking dan status kunjungan.
@@ -20,7 +20,7 @@ Untuk inbound, buat **kunci API dengan cakupan `integrations:write`** (Pengatura
 
 ## Outbound: `POST {base_url}/aevia/bookings`
 
-Dikirim oleh dispatcher AEVIA (`pnpm --filter @aevia/api dispatch` atau Vercel Cron `/v1/internal/dispatch`) untuk `consultation.accepted` (selalu) dan `consultation.requested` (opsional).
+Dikirim oleh dispatcher AEVIA (`pnpm --filter @aevia/api dispatch` atau Vercel Cron `/v1/internal/dispatch`) untuk `consultation.accepted` (selalu), `consultation.updated` (selalu: staf yang ditugaskan, jadwal, atau tautan diubah di konsol AEVIA) dan `consultation.requested` (opsional).
 
 Header:
 
@@ -28,7 +28,7 @@ Header:
 | --- | --- |
 | `Content-Type` | `application/json` |
 | `X-Aevia-Signature` | `t=<unix detik>,v1=<hex hmac_sha256(secret, "<t>.<body mentah>")>` (skema sama dengan webhook) |
-| `X-Aevia-Event` | `consultation.accepted` atau `consultation.requested` |
+| `X-Aevia-Event` | `consultation.accepted`, `consultation.updated`, atau `consultation.requested` |
 | `X-Aevia-Delivery` | id pengiriman; **sama pada setiap percobaan ulang** (jadikan kunci idempoten) |
 
 Body:
@@ -50,6 +50,7 @@ Body:
 
 - `name` dapat `null` (pasien belum mengisi nama). Telepon belum dikumpulkan AEVIA, jadi tidak dikirim.
 - Untuk `consultation.requested`: `aevia_consultation_id`, `scheduled_at`, `professional`, `meeting_url` bernilai `null`.
+- Untuk `consultation.updated`: body berisi keadaan **terbaru** (staf, jadwal, tautan) dan `booking_id` booking yang sudah ada; perbarui booking itu (termasuk dokter dan jam), jangan membuat baru.
 - `booking_id` terisi bila booking sudah pernah dibuat untuk permintaan yang sama (mis. dari `requested` sebelumnya): **perbarui** booking itu, jangan membuat duplikat.
 - Data kontak pasien dikirim hanya ke sistem milik klinik itu sendiri, di alamat yang dikonfigurasi admin klinik.
 
