@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, notInArray, sql } from "drizzle-orm";
 import { HIDDEN_REASON, prepSchema, type ConsultationUpdateBody, type Prep } from "@aevia/core";
 import {
   assessments,
@@ -232,8 +232,17 @@ export async function updateConsultation(c: Ctx, id: string, body: ConsultationU
     const [row] = await tx
       .update(consultations)
       .set(patch)
-      .where(and(eq(consultations.clinicId, c.clinicId), eq(consultations.id, id)))
+      // Syarat diulang saat menulis: kalau status atau penugasan berubah sejak dibaca, perubahan ini tidak ikut tertulis.
+      .where(
+        and(
+          eq(consultations.clinicId, c.clinicId),
+          eq(consultations.id, id),
+          notInArray(consultations.status, ["completed", "cancelled"]),
+          ...(c.role === "clinic_admin" ? [] : [eq(consultations.professionalId, c.staffId)]),
+        ),
+      )
       .returning();
+    if (!row) throw new AuthError(409, "consultation_changed", "Konsultasi ini baru saja diubah orang lain. Muat ulang halaman, lalu coba lagi.");
     const before = snap(k, oldName);
     const after = snap(row!, patch.professionalId ? newName : oldName);
     const keys = (Object.keys(before) as (keyof typeof before)[]).filter((x) => before[x] !== after[x]);
@@ -251,7 +260,7 @@ export async function updateConsultation(c: Ctx, id: string, body: ConsultationU
     await emitEvent(tx, {
       clinicId: c.clinicId,
       type: "consultation.updated",
-      payload: { consultation_id: id, request_id: k.requestId, patient_id: k.patientId, changed: keys.filter((x) => x !== "professional_name") },
+      payload: { consultation_id: id, request_id: k.requestId, patient_id: k.patientId, changed: keys.filter((x) => x !== "professional_name").join(",") },
       createdAt: c.now,
     });
     return staffConsultation(row!, after.professional_name);

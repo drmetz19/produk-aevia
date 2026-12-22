@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { createDb, seed, type Db } from "@aevia/db";
 import type { MailMessage } from "../auth/otp-sender";
 import { buildApp } from "../../app";
+import { minimalPayload } from "../integrations/dispatcher";
 
 // Staf yang ditugaskan pada konsultasi: dipilih saat menerima, dapat diubah sesudahnya (admin klinik / staf yang ditugaskan).
 let db: Db;
@@ -122,7 +123,8 @@ describe("staf yang ditugaskan", () => {
     expect(JSON.parse(au[0]!.after)).toEqual({ professional_id: pro2Id, professional_name: "dr. Dua" });
     const ev = await db.rows<{ payload: string }>(sql`SELECT payload FROM events WHERE type = 'consultation.updated' AND json_extract(payload, '$.consultation_id') = ${k.id}`);
     expect(ev.length).toBe(1);
-    expect(JSON.parse(ev[0]!.payload).changed).toEqual(["professional_id"]);
+    expect(JSON.parse(ev[0]!.payload).changed).toBe("professional_id");
+    expect(minimalPayload(JSON.parse(ev[0]!.payload)).changed).toBe("professional_id");
 
     const res2 = await call("PATCH", `/v1/staff/consultations/${k.id}`, admin, { scheduled_at: LATER, meeting_url: "https://zoom.us/j/123" });
     expect(res2.json()).toMatchObject({ scheduled_at: LATER, meeting_url: "https://zoom.us/j/123", professional: { id: pro2Id } });

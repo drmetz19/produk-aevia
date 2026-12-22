@@ -123,7 +123,7 @@ Maksimal **3 percobaan**: percobaan 1 segera, ke-2 setelah 1 menit, ke-3 setelah
 | `checkin.submitted` | Pasien mengirim check-in | `checkin_id`, `patient_id`, `care_plan_id` |
 | `progress.updated` | Progres terhitung ulang setelah check-in | `patient_id`, `checkin_id` |
 | `consultation.status_changed` | Status konsultasi berubah (mis. dari KlinikSistem) | `consultation_id`, `patient_id`, `status` |
-| `consultation.updated` | Staf klinik mengganti staf yang ditugaskan, jadwal, atau tautan pertemuan | `consultation_id`, `request_id`, `patient_id`, `changed` (daftar isian: `professional_id`, `scheduled_at`, `meeting_url`) |
+| `consultation.updated` | Staf klinik mengganti staf yang ditugaskan, jadwal, atau tautan pertemuan | `consultation_id`, `request_id`, `patient_id`, `changed` (nama isian dipisah koma, mis. `professional_id,scheduled_at`; kemungkinan: `professional_id`, `scheduled_at`, `meeting_url`) |
 | `contact.created` | Kontak CRM dibuat (API atau pasien mendaftar) | `contact_id`, `patient_id`, `stage` |
 | `contact.updated` | Data kontak diubah lewat API | `contact_id`, `patient_id` |
 | `contact.stage_changed` | Fase lead berpindah (otomatis/manual) | `contact_id`, `patient_id`, `stage`, `previous_stage`, `mode` |
