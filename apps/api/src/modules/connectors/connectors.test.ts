@@ -171,12 +171,12 @@ describe("KlinikSistem outbound", () => {
   });
 
   it("staf/jadwal/tautan diubah → consultation.updated dikirim dengan booking_id lama dan data terbaru", async () => {
-    mock.bookings.length = 0;
+    const before = mock.bookings.length; // booking KS-1001 dari tes sebelumnya tetap ada di mock
     const r = await call("PATCH", `/v1/staff/consultations/${k.consultationId}`, proA, { meeting_url: "https://meet.contoh.id/baru" });
     expect(r.statusCode).toBe(200);
     expect(await run()).toMatchObject({ delivered: 1, failed: 0 });
-    expect(mock.bookings).toHaveLength(1);
-    const b = mock.bookings[0]!;
+    expect(mock.bookings).toHaveLength(before + 1);
+    const b = mock.bookings.at(-1)!;
     expect(b.headers["x-aevia-event"]).toBe("consultation.updated");
     expect(b.body).toMatchObject({ event: "consultation.updated", booking_id: "KS-1001", aevia_consultation_id: k.consultationId, meeting_url: "https://meet.contoh.id/baru", professional: { name: "dr. Metz" } });
     expect(b.booking_id).toBe("KS-1001"); // diperbarui, bukan booking baru
