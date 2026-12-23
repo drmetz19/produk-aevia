@@ -94,6 +94,21 @@ jobs:
         working-directory: apps/console
         run: pnpm build:cf && pnpm deploy:cf
 
+      # Kunci penerus IP pengunjung (pembatas spam Form Cepat), harus SAMA di tiga Worker.
+      # Nilai secret tidak bisa dibaca kembali, jadi bila salah satu Worker belum punya,
+      # satu nilai baru dibuat lalu ditulis ke ketiganya sekaligus. Sudah lengkap = tidak diubah.
+      - name: Secret CLIENT_IP_SECRET (API, web, console)
+        if: steps.gate.outputs.go == '1'
+        run: |
+          set -euo pipefail
+          has() { (cd "$1" && (npx wrangler secret list --format json 2>/dev/null || echo '[]') | jq -r '.[].name' | grep -qx CLIENT_IP_SECRET); }
+          if has apps/api && has apps/web && has apps/console; then
+            echo "CLIENT_IP_SECRET sudah ada di ketiga Worker."; exit 0
+          fi
+          echo "membuat CLIENT_IP_SECRET baru untuk ketiga Worker"
+          v=$(openssl rand -hex 32 | tr -d '\n')
+          for d in apps/api apps/web apps/console; do (cd "$d" && printf '%s' "$v" | npx wrangler secret put CLIENT_IP_SECRET >/dev/null); done
+
       - name: Cek API hidup
         if: steps.gate.outputs.go == '1'
         run: |

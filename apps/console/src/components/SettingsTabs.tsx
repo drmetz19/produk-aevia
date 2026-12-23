@@ -2,6 +2,7 @@ import Link from "next/link";
 
 const tabs = [
   { href: "/pengaturan/brand", label: "Merek & asisten" },
+  { href: "/pengaturan/cabang", label: "Cabang" },
   { href: "/pengaturan/program", label: "Program" },
   { href: "/pengaturan/voucher", label: "Voucher" },
   { href: "/pengaturan/rekomendasi", label: "Rekomendasi" },

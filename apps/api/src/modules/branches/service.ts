@@ -241,7 +241,7 @@ export async function listQuickRegistrations(c: StaffCtx, q: z.infer<typeof quic
       items: await decorate(tx, c.clinicId, rows.map((x) => ({ ...view(x.r, x, files), shared_by_name: names.find((n) => n.id === x.r.sharedBy)?.name ?? null }))),
       summary: branches.map((b) => {
         const n = counts.find((k) => k.branchId === b.id);
-        return { branch_slug: b.slug, branch_name: b.name, kind: b.kind, total: n?.total ?? 0, new: n?.fresh ?? 0 };
+        return { branch_slug: b.slug, branch_name: b.name, kind: b.kind, active: b.active, total: n?.total ?? 0, new: n?.fresh ?? 0 };
       }),
     };
   });

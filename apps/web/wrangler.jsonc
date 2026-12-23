@@ -7,7 +7,11 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "aevia-web" }],
-  "routes": [{ "pattern": "aevia.biz.id", "custom_domain": true }],
+  "routes": [
+    { "pattern": "aevia.biz.id", "custom_domain": true },
+    // www dibelokkan ke aevia.biz.id oleh src/proxy.ts.
+    { "pattern": "www.aevia.biz.id", "custom_domain": true }
+  ],
   "vars": {
     // Domain API, bukan aevia-api.<akun>.workers.dev: Worker API memakai custom domain sehingga workers.dev-nya mati (404).
     "API_URL": "https://api.aevia.biz.id",

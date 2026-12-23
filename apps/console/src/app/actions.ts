@@ -115,7 +115,9 @@ export async function acceptRequestAction(_p: AcceptState, fd: FormData): Promis
   const patientId = String(fd.get("patient_id") ?? "");
   const local = String(fd.get("scheduled_local") ?? "");
   const url = String(fd.get("meeting_url") ?? "").trim();
+  const professionalId = String(fd.get("professional_id") ?? "");
   if (!/^[0-9a-f-]{36}$/.test(id) || !/^[0-9a-f-]{36}$/.test(patientId)) return { error: GENERIC };
+  if (professionalId && !/^[0-9a-f-]{36}$/.test(professionalId)) return { error: "Pilih staf yang ditugaskan dari daftar ya." };
   if (!local || !url) return { error: "Ada satu bagian yang belum terisi." };
   const when = new Date(`${local}:00+07:00`); // input datetime-local ditafsirkan sebagai WIB
   if (Number.isNaN(when.getTime())) return { error: "Tanggal dan jam konsultasi belum sesuai." };
@@ -124,7 +126,7 @@ export async function acceptRequestAction(_p: AcceptState, fd: FormData): Promis
   const res = await fetch(`${API_URL}/v1/staff/consultation-requests/${id}/accept`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-    body: JSON.stringify({ scheduled_at: when.toISOString(), meeting_url: url }),
+    body: JSON.stringify({ scheduled_at: when.toISOString(), meeting_url: url, ...(professionalId ? { professional_id: professionalId } : {}) }),
     cache: "no-store",
   });
   if (res.status === 401) redirect("/masuk?sesi=berakhir");
@@ -201,4 +203,46 @@ export async function joinClinicAction(_p: JoinState, fd: FormData): Promise<Joi
   if (r.status === 404) return { closed: true };
   if (!r.ok) return { values, error: String(r.data.message ?? GENERIC), problems: r.data.details?.problems };
   return { done: { clinic_name: String(r.data.clinic_name), email: values.email, message: String(r.data.message) } };
+}
+
+/**
+ * Ubah staf yang ditugaskan, jadwal, atau tautan konsultasi. Hanya isian yang berbeda dari nilai semula yang dikirim,
+ * jadi mengganti staf saja tidak ikut menyentuh jadwal.
+ */
+export async function updateConsultationAction(_p: AcceptState, fd: FormData): Promise<AcceptState> {
+  const id = String(fd.get("consultation_id") ?? "");
+  const back = String(fd.get("back") ?? "");
+  if (!/^[0-9a-f-]{36}$/.test(id) || !/^\/(pasien|konsultasi)\/[0-9a-f-]{36}$/.test(back)) return { error: GENERIC };
+  const field = (k: string) => String(fd.get(k) ?? "").trim();
+  const body: Record<string, string> = {};
+  const pro = field("professional_id");
+  if (pro && pro !== field("orig_professional_id")) {
+    if (!/^[0-9a-f-]{36}$/.test(pro)) return { error: "Pilih staf yang ditugaskan dari daftar ya." };
+    body.professional_id = pro;
+  }
+  const local = field("scheduled_local");
+  if (!local) return { error: "Ada satu bagian yang belum terisi." };
+  if (local !== field("orig_scheduled_local")) {
+    const when = new Date(`${local}:00+07:00`); // input datetime-local ditafsirkan sebagai WIB
+    if (Number.isNaN(when.getTime())) return { error: "Tanggal dan jam konsultasi belum sesuai." };
+    body.scheduled_at = when.toISOString();
+  }
+  const url = field("meeting_url");
+  if (!url) return { error: "Ada satu bagian yang belum terisi." };
+  if (url !== field("orig_meeting_url")) body.meeting_url = url;
+  if (!Object.keys(body).length) return { error: "Belum ada yang diubah." };
+  const token = (await cookies()).get(STAFF_COOKIE)?.value;
+  if (!token) redirect("/masuk?sesi=berakhir");
+  const res = await fetch(`${API_URL}/v1/staff/consultations/${id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (res.status === 401) redirect("/masuk?sesi=berakhir");
+  if (!res.ok) {
+    const b = (await res.json().catch(() => ({}))) as { message?: string; details?: { problems?: string[] } };
+    return { error: b.details?.problems?.[0] ?? b.message ?? GENERIC };
+  }
+  redirect(`${back}?info=diubah`);
 }

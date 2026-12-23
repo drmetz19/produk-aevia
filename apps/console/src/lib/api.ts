@@ -4,6 +4,11 @@ import { staffMeSchema, type Role } from "@aevia/core";
 import { STAFF_COOKIE } from "./cookie";
 
 export const API_URL = process.env.API_URL ?? "http://localhost:4000";
+/** Alamat web pasien (Form Cepat publik). Diatur per lingkungan; bawaan = domain AEVIA. */
+export const WEB_PUBLIC_URL = (process.env.WEB_PUBLIC_URL ?? "https://aevia.biz.id").replace(/\/$/, "");
+/** Tautan Form Cepat satu cabang. `via=qr` menandai pendaftaran dari QR cetak. */
+export const quickFormUrl = (clinicSlug: string, branchSlug: string, via?: "qr") =>
+  `${WEB_PUBLIC_URL}/c/${encodeURIComponent(clinicSlug)}/daftar?cabang=${encodeURIComponent(branchSlug)}${via ? `&via=${via}` : ""}`;
 
 export async function staffFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = (await cookies()).get(STAFF_COOKIE)?.value;
@@ -28,6 +33,9 @@ export async function requireStaff(allowed?: Role[]) {
 
 export const fmtDate = (iso: string) =>
   new Date(iso).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }) + " WIB";
+
+/** ISO → nilai input datetime-local dalam WIB (UTC+7, tanpa musim panas). */
+export const wibLocal = (iso: string) => new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 16);
 
 /** URL berkas yang bisa dijangkau browser (driver lokal mengembalikan path relatif ke API). */
 export function publicFileUrl(url: string): string {
