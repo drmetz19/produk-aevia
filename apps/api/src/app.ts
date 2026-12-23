@@ -63,13 +63,20 @@ export interface AppDeps {
   swaggerUi?: boolean;
   /** Batas waktu pemuatan plugin Fastify (ms). Worker memakai 0 (tanpa batas): jam di Workers tidak berjalan selama CPU sibuk. */
   pluginTimeout?: number;
+  /** Pendaftaran klinik mandiri. Default: env SELF_SIGNUP nyala ("on"/"true"/"1", dibaca tiap permintaan); tanpa var → mati. */
+  selfSignup?: boolean;
+  /** Kode undangan staf (/gabung). Default: env STAFF_JOIN_CODE nyala ("on"/"true"/"1", dibaca tiap permintaan); tanpa var → mati. */
+  staffJoinCode?: boolean;
   /** Migrasi data saat start (enkripsi ulang rahasia webhook lama). Worker mematikannya: tidak boleh ada I/O sebelum permintaan pertama. */
 }
+
+/** Penanda fitur dari env: "on", "true", atau "1" (huruf besar/kecil, spasi diabaikan) = nyala; selain itu/kosong = mati. */
+export const envFlagOn = (v: string | undefined) => ["on", "true", "1"].includes((v ?? "").trim().toLowerCase());
 
 const isTestEnv = () => process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
 
 /** Dipakai server lokal dan (nanti) Vercel Function: tidak membuka port di sini. */
-export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog, swaggerUi: withSwaggerUi = true, pluginTimeout }: AppDeps) {
+export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(), jwtSecret, now = () => new Date(), storage, anthropicApiKey = process.env.ANTHROPIC_API_KEY, fetchFn, rateLimit, cronSecret, encryptionKey, llmProvider, llmTimeoutMs, llmLog, swaggerUi: withSwaggerUi = true, pluginTimeout, selfSignup, staffJoinCode }: AppDeps) {
   const ctx = { db, secret: resolveSecret(jwtSecret), sender: otpSender, now, consoleUrl: consoleUrl ?? consoleUrlFromEnv() };
   const encKey = encryptionKey ?? resolveEncryptionKey();
   const provider = llmProvider ?? (anthropicApiKey && !isTestEnv() ? new ClaudeProvider(anthropicApiKey) : undefined);
@@ -159,7 +166,7 @@ export async function buildApp({ db, consoleUrl, otpSender = otpSenderFromEnv(),
   await app.register(branchRoutes, { ctx, storage: files });
   await app.register(clinicalRoutes, { ctx, storage: files });
   await app.register(planRoutes, { ctx, llm });
-  await app.register(settingsRoutes, { ctx, storage: files, llmAvailable: () => Boolean(provider || anthropicApiKey) });
+  await app.register(settingsRoutes, { ctx, storage: files, llmAvailable: () => Boolean(provider || anthropicApiKey), selfSignup: () => selfSignup ?? envFlagOn(process.env.SELF_SIGNUP), staffJoinCode: () => staffJoinCode ?? envFlagOn(process.env.STAFF_JOIN_CODE) });
   await app.register(progressRoutes, { ctx });
   await app.register(integrationRoutes, { ctx, fetchFn, rateLimit, cronSecret, encryptionKey: encKey });
 

@@ -159,6 +159,23 @@ export async function inviteStaff(_p: SettingsState, fd: FormData): Promise<Sett
   const r = await call("POST", "/v1/staff/team", { email: str(fd, "email"), name: str(fd, "name"), role: str(fd, "role") });
   return done(r, "Undangan dibuat. Staf dapat masuk dengan kode yang dikirim ke emailnya.", "/pengaturan/staf");
 }
+export async function createJoinCode(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const role = str(fd, "role");
+  const days = Number(str(fd, "days") || 7);
+  const maxUses = Number(str(fd, "max_uses") || 20);
+  // Kode Admin klinik: sekali pakai, maks. 3 hari (aturan API). Formulir menyesuaikan dan memberi tahu di pesan.
+  const admin = role === "clinic_admin";
+  const r = await call("POST", "/v1/staff/team/join-code", admin ? { role, days: Math.min(days, 3), max_uses: 1 } : { role, days, max_uses: maxUses });
+  if (!r.ok) return { error: r.error, problems: r.problems };
+  revalidatePath("/pengaturan/staf");
+  return {
+    ok: `Kode undangan dibuat.${admin ? " Kode Admin klinik hanya bisa dipakai 1 kali dan berlaku maksimal 3 hari." : ""} Salin dan bagikan sekarang: kode ini hanya tampil sekali. Kode lama (bila ada) tidak berlaku lagi.`,
+    secrets: [{ label: "Kode undangan", value: String(r.data.code) }],
+  };
+}
+export async function revokeJoinCode(_p: SettingsState, _fd: FormData): Promise<SettingsState> {
+  return done(await call("DELETE", "/v1/staff/team/join-code"), "Kode undangan dicabut. Kode itu tidak bisa dipakai lagi.", "/pengaturan/staf");
+}
 export async function setStaffActive(_p: SettingsState, fd: FormData): Promise<SettingsState> {
   const active = str(fd, "active") === "true";
   return done(await call("PUT", `/v1/staff/team/${str(fd, "id")}/active`, { active }), active ? "Akses staf diaktifkan." : "Akses staf dinonaktifkan.", "/pengaturan/staf");

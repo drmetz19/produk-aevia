@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Role } from "@aevia/core";
-import { findClinicBySlug, onPatientCreated, patients, platformAdmins, staff, type Db } from "@aevia/db";
+import { clearSignupPending, findClinicBySlug, onPatientCreated, patients, platformAdmins, staff, type Db } from "@aevia/db";
 import { AuthError, checkOtp, issueOtp } from "./otp";
 import type { OtpSender } from "./otp-sender";
 import { signToken, TOKEN_TTL_SECONDS } from "./tokens";
@@ -75,6 +75,8 @@ export async function verifyStaffOtp(ctx: AuthCtx, email: string, code: string) 
   await checkOtp(ctx.db, ctx.secret, { subjectType: "staff", clinicId: null, email }, code, ctx.now());
   const who = await findStaffIdentity(ctx.db, email);
   if (!who) throw new AuthError(400, "otp_invalid", "Kode belum sesuai. Silakan minta kode baru.");
+  // kode OTP lewat email = email terbukti: klinik pendaftaran mandiri milik email ini berhenti tertunda
+  if (who.clinicId) await clearSignupPending(ctx.db, who.clinicId, email);
   const token = await signToken(ctx.secret, { sub: who.id, clinic_id: who.clinicId, role: who.role }, ctx.now());
   return { token, expires_in: TOKEN_TTL_SECONDS, role: who.role, clinic_slug: who.slug };
 }

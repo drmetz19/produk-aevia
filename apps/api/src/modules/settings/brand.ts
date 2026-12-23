@@ -8,7 +8,7 @@ import {
   type BrandSettings,
   type PhotoMime,
 } from "@aevia/core";
-import { clinics, writeAudit, type Db, type Tx } from "@aevia/db";
+import { clinics, findClinicBySlug, writeAudit, type Db, type Tx } from "@aevia/db";
 import { AuthError } from "../auth/otp";
 import type { StorageProvider } from "../../storage";
 
@@ -196,7 +196,7 @@ export async function pendingAvatarBytes(c: { db: Db; storage: StorageProvider }
 
 /** Aset merek publik (logo, avatar yang sudah disetujui). */
 export async function publicAsset(db: Db, storage: StorageProvider, slug: string, kind: "logo" | "avatar") {
-  const [cl] = await db.db.select().from(clinics).where(eq(clinics.slug, slug));
+  const cl = await findClinicBySlug(db, slug); // klinik signup_pending tidak membuka aset publik
   const key = kind === "logo" ? cl?.logoKey : cl?.avatarKey;
   if (!key) return null;
   const data = await storage.read?.(key);
