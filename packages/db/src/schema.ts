@@ -539,6 +539,8 @@ export const quickRegistrations = sqliteTable("quick_registrations", {
   /** Tautan laporan (mis. dari QR alat skin analyzer): [{ label, url }]. */
   links: text("links", { mode: "json" }).$type<{ label: string; url: string }[]>().notNull().$defaultFn(() => []),
   recommendations: text("recommendations", { mode: "json" }).$type<string[]>().notNull().$defaultFn(() => []),
+  /** Assessment yang diisi tanpa login (halaman /cek), sudah disetujui dibagikan ke klinik. NULL = pendaftaran biasa. */
+  assessment: text("assessment", { mode: "json" }).$type<unknown>(),
   source: text("source", { enum: ["form", "qr", "staff", "simulation"] }).notNull().default("form"),
   utm: text("utm", { mode: "json" }).$type<Record<string, string>>().notNull().$defaultFn(() => ({})),
   /** Kapan dan oleh siapa dokter membagikan hasil ke pasien. NULL = belum dibagikan (pasien tidak melihat apa pun). */

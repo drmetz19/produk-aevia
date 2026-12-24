@@ -16,6 +16,7 @@ import { ActionForm, Submit } from "@/components/Ui";
 import { CopyLink } from "@/components/CopyLink";
 import { inputCls, labelCls, primaryCls } from "@/lib/ui-classes";
 import { updateQuickRegistration } from "../pengaturan/actions";
+import { GuestAssessment } from "@/components/analisa/GuestAssessment";
 import { QuickIntakeForm } from "@/components/analisa/QuickIntakeForm";
 import { AnalysisSection } from "@/components/analisa/AnalysisSection";
 
@@ -66,6 +67,7 @@ function Card({ r, templates }: { r: StaffQuickRegistration; templates: string[]
           </>
         )}
       </dl>
+      {r.assessment && <GuestAssessment a={r.assessment} />}
       <AnalysisSection r={r} templates={templates} />
       <ActionForm action={updateQuickRegistration} className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
         <>
@@ -105,6 +107,7 @@ export default async function Pendaftaran({ searchParams }: Props) {
   const fresh = data.summary.reduce((a, b) => a + b.new, 0);
   const withFiles = data.items.filter((r) => r.files.length > 0).length;
   const linkOf = (slug: string) => `${WEB}/c/${me.clinic_slug ?? ""}/daftar?cabang=${slug}`;
+  const cekOf = (slug: string) => `${WEB}/c/${me.clinic_slug ?? ""}/cek?cabang=${slug}`;
   const pill = (on: boolean) =>
     `inline-flex min-h-10 items-center gap-2 rounded-pill px-4 text-[13px] font-semibold transition-colors ${on ? "bg-navy text-white" : "bg-white text-body ring-1 ring-line hover:ring-line-strong"}`;
 
@@ -181,6 +184,16 @@ export default async function Pendaftaran({ searchParams }: Props) {
                     <a href={`https://wa.me/?text=${encodeURIComponent(`Daftar ${b.branch_name}: ${url}`)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-[13px] font-semibold text-navy hover:bg-ivory">
                       <MessageCircle size={14} aria-hidden="true" /> Bagikan
                     </a>
+                  </div>
+                  <div className="mt-3 border-t border-line pt-3">
+                    <p className="text-[13px] font-semibold text-navy">Link assessment (tanpa login)</p>
+                    <p className="mt-1 truncate rounded bg-white px-2 py-1.5 font-mono text-[12px] text-navy ring-1 ring-line" title={cekOf(b.branch_slug)}>{cekOf(b.branch_slug)}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <CopyLink url={cekOf(b.branch_slug)} />
+                      <a href={`https://wa.me/?text=${encodeURIComponent(`Isi assessment singkat ${b.branch_name}: ${cekOf(b.branch_slug)}`)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-[13px] font-semibold text-navy hover:bg-ivory">
+                        <MessageCircle size={14} aria-hidden="true" /> Bagikan
+                      </a>
+                    </div>
                   </div>
                 </li>
               );

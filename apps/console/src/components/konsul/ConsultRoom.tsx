@@ -1,5 +1,6 @@
 "use client";
 
+import { GuestAssessment } from "@/components/analisa/GuestAssessment";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
@@ -231,6 +232,7 @@ export function ConsultRoom({ r, visits, templates, time, doctor }: { r: StaffQu
               <p className={eyebrow}>Keluhan utama</p>
               <p className={`mt-1 text-[13px] leading-6 ${r.complaint ? "text-navy" : "text-slate"}`}>{r.complaint ? `“${r.complaint}”` : "Pasien tidak menuliskan keluhan."}</p>
             </div>
+            {r.assessment && <GuestAssessment a={r.assessment} />}
             {r.staff_note && (
               <div className="rounded-[12px] border border-sand bg-ivory p-3">
                 <p className="text-[11px] font-bold text-navy">Catatan admin</p>

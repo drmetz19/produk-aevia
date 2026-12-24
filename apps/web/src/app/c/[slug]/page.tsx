@@ -29,7 +29,7 @@ const steps = [
 
 const faq = (clinic: string) => [
   { q: "Apakah hasil assessment adalah diagnosis?", a: "Bukan. Hasil assessment membantu Anda dan profesional memahami kondisi awal. Penilaian dan keputusan perawatan tetap ditetapkan profesional klinik." },
-  { q: "Siapa yang dapat melihat data saya?", a: `Data Anda disimpan terpisah untuk ${clinic}. Hasil assessment dibagikan kepada tim klinis hanya setelah Anda memberi persetujuan, dan persetujuan itu dapat Anda cabut kapan saja.` },
+  { q: "Siapa yang dapat melihat data saya?", a: `Data Anda disimpan terpisah untuk ${clinic}. Hasil assessment dibagikan kepada tim klinis hanya setelah Anda memberi persetujuan, dan persetujuan itu dapat Anda cabut kapan saja lewat akun Anda atau dengan menghubungi klinik.` },
   { q: "Bagaimana biaya program ditentukan?", a: `Biaya ditetapkan oleh ${clinic}. Bila belum ditetapkan, kartu program menampilkan “Segera hadir”.` },
   { q: "Apa itu kode voucher?", a: "Sebagian program memerlukan kode dari klinik. Masukkan kode saat menyiapkan konsultasi; bila belum punya, hubungi klinik." },
   { q: "Apa yang terjadi setelah saya mengajukan konsultasi?", a: "Tim klinik meninjau permintaan Anda, lalu menghubungi Anda untuk menjadwalkan sesi bersama profesional." },
@@ -62,7 +62,7 @@ export default async function ClinicLanding({ params }: Props) {
               rencana yang sesuai untuk Anda.
             </p>
             <div style={{ "--d": 3 } as React.CSSProperties} className="reveal mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Link href={`/c/${clinic.slug}/assessment`} className={btnPrimary}>
+              <Link href={`/c/${clinic.slug}/cek`} className={btnPrimary}>
                 Mulai assessment <ArrowRight aria-hidden="true" size={18} strokeWidth={1.75} />
               </Link>
               <Link href={`/c/${clinic.slug}/masuk`} className={btnGhost}>
@@ -164,7 +164,7 @@ export default async function ClinicLanding({ params }: Props) {
           <div className="rounded-lg border border-line bg-deep p-6 text-white md:p-10">
             <h2 id="mulai" className="max-w-2xl text-[22px] font-bold leading-[30px] sm:text-[28px] sm:leading-9">Siap memulai bersama {clinic.name}?</h2>
             <p className="mt-2 max-w-xl text-base text-white/80">Mulai dari beberapa pertanyaan singkat. Anda yang menentukan apa yang dibagikan kepada tim klinik.</p>
-            <Link href={`/c/${clinic.slug}/assessment`} className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-surface px-6 py-3 text-base font-semibold text-navy transition hover:brightness-95 sm:w-auto">
+            <Link href={`/c/${clinic.slug}/cek`} className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-surface px-6 py-3 text-base font-semibold text-navy transition hover:brightness-95 sm:w-auto">
               Mulai dari assessment <ArrowRight aria-hidden="true" size={18} strokeWidth={1.75} />
             </Link>
           </div>

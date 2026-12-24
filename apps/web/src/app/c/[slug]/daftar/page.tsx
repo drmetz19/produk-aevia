@@ -1,11 +1,10 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ClipboardList, ShieldCheck } from "lucide-react";
-import { publicBranchListSchema, type PublicBranch } from "@aevia/core";
 import { ClinicHeader } from "@/components/ClinicHeader";
 import { PageIntro } from "@/components/PageIntro";
 import { brandStyle, fetchClinic } from "@/lib/api";
-import { API_URL } from "@/lib/session";
+import { fetchBranches } from "@/lib/session";
 import { QuickForm } from "./QuickForm";
 
 export const metadata = { title: "Form Cepat" };
@@ -14,12 +13,6 @@ type Props = {
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ cabang?: string; via?: string; utm_source?: string; utm_medium?: string; utm_campaign?: string }>;
 };
-
-async function fetchBranches(slug: string): Promise<PublicBranch[]> {
-  const res = await fetch(`${API_URL}/v1/clinics/${encodeURIComponent(slug)}/branches`, { cache: "no-store" });
-  if (!res.ok) return [];
-  return publicBranchListSchema.parse(await res.json()).branches;
-}
 
 /**
  * Form Cepat: pendaftaran singkat tanpa login, per cabang.

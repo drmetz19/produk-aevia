@@ -5,6 +5,9 @@ import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql } f
 import type { z } from "zod";
 import {
   DEFAULT_RECOMMENDATIONS,
+  EMERGENCY_MESSAGE,
+  buildGuestAssessment,
+  guestAssessmentSchema,
   UPLOAD_LINK_TTL_MINUTES,
   type PublicUploadInfo,
   type UploadLink,
@@ -146,6 +149,7 @@ export async function submitQuickRegistration(db: Db, slug: string, body: QuickR
     const [b] = await tx.select().from(clinicBranches).where(and(eq(clinicBranches.clinicId, cid), eq(clinicBranches.slug, body.branch), eq(clinicBranches.active, true)));
     if (!b) throw BRANCH_NOT_FOUND();
     const contactId = await linkContact(tx, cid, b, body, now, patient && patient.clinicId === cid ? patient.id : null);
+    const assessment = body.assessment ? buildGuestAssessment(body.assessment, body.complaint, now) : null;
     const [row] = await tx
       .insert(quickRegistrations)
       .values({
@@ -161,13 +165,20 @@ export async function submitQuickRegistration(db: Db, slug: string, body: QuickR
         preferredTime: body.preferred_time ?? null,
         source: simulation ? "simulation" : body.source,
         utm: body.utm ?? {},
+        assessment,
         createdAt: now,
         updatedAt: now,
       })
       .returning();
     // Audit tanpa PII (nama/nomor tidak dicatat).
-    await audit(tx, { clinicId: cid, actorType: "system", actorId: null, entity: "quick_registration", entityId: row!.id, action: "quick_registration.create", after: { branch: b.slug, service: body.service, source: row!.source }, at: now });
-    return { id: row!.id, ticket: quickTicket(row!.id), branch: publicBranch(b) };
+    await audit(tx, { clinicId: cid, actorType: "system", actorId: null, entity: "quick_registration", entityId: row!.id, action: "quick_registration.create", after: { branch: b.slug, service: body.service, source: row!.source, assessment: Boolean(assessment) }, at: now });
+    return {
+      id: row!.id,
+      ticket: quickTicket(row!.id),
+      branch: publicBranch(b),
+      result: assessment?.result ?? null,
+      emergency_message: assessment?.flagged ? EMERGENCY_MESSAGE : null,
+    };
   });
 }
 
@@ -190,6 +201,7 @@ const view = (r: Reg, b: Pick<Branch, "slug" | "name">, files: RegFile[] = []): 
   staff_note: r.staffNote,
   source: r.source,
   created_at: r.createdAt.toISOString(),
+  assessment: r.assessment ? guestAssessmentSchema.parse(r.assessment) : null,
   files: files.filter((f) => f.registrationId === r.id).map(fileView),
   analysis_note: r.analysisNote,
   recommendations: r.recommendations,

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
-import { MAX_QUICK_FILES } from "@aevia/core";
+import { MAX_QUICK_FILES, guestQuestions } from "@aevia/core";
 import { createDb, seed, type Db } from "@aevia/db";
 import type { MailMessage } from "../auth/otp-sender";
 import { buildApp } from "../../app";
@@ -67,6 +67,27 @@ describe("cabang & Form Cepat", () => {
     expect((await post("drmetz", form({ consent_contact: false }))).statusCode).toBe(400);
     expect((await post("drmetz", form({ website: "x" }))).statusCode).toBe(400);
     expect((await post("drmetz", form({ branch: "studio-utama" }))).statusCode).toBe(404); // cabang milik demo-partner
+  });
+
+  it("assessment tanpa login: hasil langsung kembali, tampil ke staf; tanpa persetujuan / jawaban kurang ditolak", async () => {
+    const answers = guestQuestions.map((q) => ({ question_id: q.id, value: q.options[0]!.value }));
+    const base = { phone: "0812 7777 0001", assessment: answers, consent_assessment: true };
+    const n = async () => (await db.rows<{ n: number }>(sql`SELECT count(*) n FROM quick_registrations`))[0]!.n;
+    const before = await n();
+    expect((await post("drmetz", form({ ...base, consent_assessment: undefined }), "3.3.3.3")).statusCode).toBe(400);
+    expect((await post("drmetz", form({ ...base, consent_assessment: false }), "3.3.3.3")).statusCode).toBe(400);
+    expect((await post("drmetz", form({ ...base, assessment: answers.slice(1) }), "3.3.3.3")).statusCode).toBe(400);
+    expect((await post("drmetz", form({ ...base, assessment: answers.map((a) => ({ ...a, value: 99 })) }), "3.3.3.3")).statusCode).toBe(400);
+    expect(await n()).toBe(before);
+    const r = await post("drmetz", form({ ...base, complaint: "saya ingin bunuh diri" }), "3.3.3.3");
+    expect(r.statusCode).toBe(201);
+    expect(r.json().result.priorities).toHaveLength(3);
+    expect(r.json().emergency_message).toBeTruthy();
+    const list = (await app.inject({ method: "GET", url: "/v1/staff/quick-registrations", headers: { authorization: `Bearer ${await staff("dr.metz@drmetz.test")}` } })).json().items;
+    expect(list.find((x: { id: string }) => x.id === r.json().id).assessment).toMatchObject({ flagged: true, answers });
+    expect((await db.rows(sql`SELECT id FROM patients WHERE email IS NULL OR name = 'Uji Satu'`)).length).toBe(0); // tidak membuat akun
+    const plain = await post("drmetz", form({ phone: "0812 7777 0002" }), "3.3.3.3");
+    expect(plain.json()).toMatchObject({ result: null, emergency_message: null });
   });
 
   it("staf hanya melihat pendaftaran kliniknya; ubah status memajukan lead CRM ke contacted", async () => {

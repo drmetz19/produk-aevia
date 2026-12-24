@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { normalizePhone } from "./crm";
 import { annotationSchema } from "./clinical";
+import { detectEmergency } from "./guardrail";
+import { questions, resultSchema, scoreAssessment } from "./assessment";
 
 /** Cabang klinik (lokasi layanan). `online` = layanan jarak jauh (mis. DrMetz & Go). */
 export const BRANCH_KINDS = ["offline", "online"] as const;
@@ -103,6 +105,36 @@ const waSchema = z
     return n;
   });
 
+/** Pertanyaan assessment tanpa login: hanya pilihan (sekali ketuk); teks bebas cukup satu di akhir (complaint). */
+export const guestQuestions = questions.filter((q) => q.type === "choice");
+export const guestAnswersSchema = z
+  .array(z.object({ question_id: z.string().max(64), value: z.number().int() }))
+  .max(guestQuestions.length)
+  .refine(
+    (list) => guestQuestions.every((q) => {
+      const a = list.filter((x) => x.question_id === q.id);
+      return a.length === 1 && q.options.some((o) => o.value === a[0]!.value);
+    }),
+    "Ada beberapa pertanyaan yang belum terisi. Silakan lengkapi dulu ya.",
+  );
+export const guestAssessmentSchema = z.object({
+  answers: z.array(z.object({ question_id: z.string(), value: z.number().int() })),
+  result: resultSchema,
+  /** Tulisan pasien memuat tanda darurat. */
+  flagged: z.boolean(),
+  /** Kapan pasien menyetujui hasilnya dibagikan ke klinik. */
+  consented_at: z.string(),
+});
+export type GuestAssessment = z.infer<typeof guestAssessmentSchema>;
+export function buildGuestAssessment(answers: z.infer<typeof guestAnswersSchema>, complaint: string | undefined, now: Date): GuestAssessment {
+  return {
+    answers,
+    result: scoreAssessment(answers.map((a) => ({ ...a, text: null }))),
+    flagged: detectEmergency(complaint ?? null),
+    consented_at: now.toISOString(),
+  };
+}
+
 /** Isian Form Cepat (publik, tanpa login). `website` = honeypot anti-bot: harus kosong. */
 export const quickRegistrationInputSchema = z.object({
   branch: z.string().min(2).max(48),
@@ -117,13 +149,19 @@ export const quickRegistrationInputSchema = z.object({
   source: z.enum(["form", "qr"]).default("form"),
   utm: z.record(z.string().max(40), z.string().max(200)).optional(),
   website: z.string().max(0).optional(),
-});
+  /** Assessment tanpa login (opsional). Data kesehatan: butuh persetujuan tersendiri. */
+  assessment: guestAnswersSchema.optional(),
+  consent_assessment: z.boolean().optional(),
+}).refine((v) => !v.assessment || v.consent_assessment === true, { path: ["consent_assessment"], message: "Mohon setujui agar hasil assessment boleh dilihat tim klinik." });
 export type QuickRegistrationInput = z.infer<typeof quickRegistrationInputSchema>;
 
 export const quickRegistrationReceiptSchema = z.object({
   id: z.uuid(),
   ticket: z.string(),
   branch: publicBranchSchema,
+  /** Hanya untuk kiriman yang memuat assessment: hasil dari jawaban yang baru saja dikirim. */
+  result: resultSchema.nullable().default(null),
+  emergency_message: z.string().nullable().default(null),
 });
 
 /**
@@ -309,6 +347,8 @@ export const staffQuickRegistrationSchema = z.object({
   staff_note: z.string().nullable(),
   source: z.enum(["form", "qr", "staff", "simulation"]),
   created_at: z.string(),
+  /** Assessment yang diisi pasien tanpa login; null = tidak ada. */
+  assessment: guestAssessmentSchema.nullable().default(null),
   /** Hasil analisa kulit terlampir (urut unggah). */
   files: z.array(quickFileSchema).default([]),
   /** Catatan dokter/staf atas hasil analisa. */

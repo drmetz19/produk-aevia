@@ -114,3 +114,11 @@ export async function getReminders(slug: string) {
   if (!res || !res.ok) return [];
   return reminderListSchema.parse(await res.json()).reminders;
 }
+
+import { publicBranchListSchema, type PublicBranch } from "@aevia/core";
+
+export async function fetchBranches(slug: string): Promise<PublicBranch[]> {
+  const res = await fetch(`${API_URL}/v1/clinics/${encodeURIComponent(slug)}/branches`, { cache: "no-store" });
+  if (!res.ok) return [];
+  return publicBranchListSchema.parse(await res.json()).branches;
+}

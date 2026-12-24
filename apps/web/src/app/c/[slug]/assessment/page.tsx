@@ -54,11 +54,7 @@ export default async function AssessmentPage({ params, searchParams }: Props) {
               <SoviaBubble clinic={clinic}>{engine.intro(name)}</SoviaBubble>
               {!consented && (
                 <p className="rounded-md border border-line bg-surface px-4 py-3 text-base text-body">
-                  Agar hasil bisa dibagikan ke klinik, kami akan meminta persetujuan Anda di akhir. Anda juga bisa{" "}
-                  <Link href={`/c/${slug}/consent`} className="font-semibold text-navy underline underline-offset-4">
-                    mengaturnya lebih dulu
-                  </Link>
-                  .
+                  Di akhir, cukup satu centang persetujuan untuk melihat hasilnya.
                 </p>
               )}
               <form action={startAssessmentAction} className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
@@ -208,9 +204,15 @@ export default async function AssessmentPage({ params, searchParams }: Props) {
                 ) : (
                   <div className="space-y-3">
                     <SoviaBubble clinic={clinic} live>{COMPLETION_LINE}</SoviaBubble>
-                    <form action={completeAction} className="flex sm:pl-10">
+                    <form action={completeAction} className="flex flex-col items-start gap-4 sm:pl-10">
                       <input type="hidden" name="slug" value={slug} />
                       <input type="hidden" name="assessment_id" value={active.id} />
+                      {!consented && (
+                        <label className="flex items-start gap-3 text-[15px] text-body">
+                          <input type="checkbox" name="consent" required className="mt-1 accent-[var(--brand-primary-action,#0B1F3A)]" />
+                          <span>Saya setuju jawaban dan hasil assessment ini dilihat tim {clinic.name}. Bisa saya cabut kapan saja lewat Persetujuan data di Beranda.</span>
+                        </label>
+                      )}
                       <SubmitButton className={primary} pendingLabel="Menyiapkan hasil…">
                         Lihat hasil
                       </SubmitButton>
