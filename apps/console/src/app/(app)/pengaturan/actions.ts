@@ -323,6 +323,13 @@ export async function removeQuickFile(_p: SettingsState, fd: FormData): Promise<
   return done(r, "Berkas dihapus.", "/pendaftaran");
 }
 
+/** Pasien mencabut persetujuan: hapus jawaban + hasil assessment tamu; pendaftarannya tetap ada. */
+export async function removeGuestAssessment(_p: SettingsState, fd: FormData): Promise<SettingsState> {
+  const r = await call("DELETE", `/v1/staff/quick-registrations/${str(fd, "id")}/assessment`);
+  if (r.ok) revalidatePath("/konsul");
+  return done(r, "Assessment dihapus.", "/pendaftaran");
+}
+
 /** Catatan dokter + rekomendasi hasil analisa pada pendaftaran. */
 export async function saveAnalysis(_p: SettingsState, fd: FormData): Promise<SettingsState> {
   const note = str(fd, "analysis_note");

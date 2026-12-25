@@ -515,6 +515,19 @@ export async function setQuickShared(c: StaffCtx, id: string, share: boolean) {
   });
 }
 
+/** Pasien mencabut persetujuan: hapus jawaban + hasil assessment tamu. Pendaftarannya tetap ada. Audit tanpa isi jawaban. */
+export async function removeGuestAssessment(c: StaffCtx, id: string) {
+  return c.db.withTenant(c.clinicId, async (tx) => {
+    const has = sql`clinic_id = ${c.clinicId} AND id = ${id} AND assessment IS NOT NULL`;
+    // Satu batch: audit hanya tertulis bila memang ada yang dihapus (diulang/serentak tidak menggandakan audit).
+    await tx.batch([
+      tx.insert(auditLogs).select(sql`SELECT ${randomUUID()}, ${c.clinicId}, 'staff', ${c.staffId}, 'quick_registration', ${id}, 'quick_registration.assessment_delete', ${JSON.stringify({ assessment: true })}, ${JSON.stringify({ assessment: false })}, ${c.now.getTime()} WHERE EXISTS (SELECT 1 FROM quick_registrations WHERE ${has})`),
+      tx.update(quickRegistrations).set({ assessment: null, updatedAt: c.now }).where(has),
+    ]);
+    return loadStaffView(tx, c.clinicId, id);
+  });
+}
+
 // ---- Staf menautkan kunjungan ke akun pasien ----
 const ACCOUNT_NOT_FOUND = () => new AuthError(404, "patient_not_found", "Akun pasien ini belum ditemukan di klinik Anda.");
 

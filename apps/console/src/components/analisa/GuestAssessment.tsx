@@ -1,8 +1,10 @@
 import { AlertTriangle } from "lucide-react";
 import { areaLabel, findQuestion, type GuestAssessment as Data } from "@aevia/core";
+import { removeGuestAssessment } from "@/app/(app)/pengaturan/actions";
+import { ActionForm, Submit } from "@/components/Ui";
 
 /** Assessment yang diisi pasien sendiri tanpa login. Konteks awal, bukan diagnosis. */
-export function GuestAssessment({ a }: { a: Data }) {
+export function GuestAssessment({ id, a }: { id: string; a: Data }) {
   return (
     <section aria-label="Assessment pasien" className="mt-4 rounded-md border border-line bg-ivory/60 p-4 text-[14px] text-body">
       {a.flagged && (
@@ -28,6 +30,15 @@ export function GuestAssessment({ a }: { a: Data }) {
         </dl>
       </details>
       <p className="mt-2 text-[12px] text-slate">Diisi sendiri tanpa login; identitas belum terverifikasi. {a.result.disclaimer}</p>
+      <ActionForm action={removeGuestAssessment} className="mt-2 space-y-2">
+        <input type="hidden" name="id" value={id} />
+        <Submit
+          className="min-h-11 text-[13px] font-semibold text-critical underline underline-offset-4 disabled:opacity-60"
+          confirm="Hapus jawaban dan hasil assessment pasien ini? Tidak bisa dikembalikan. Data pendaftarannya tetap ada."
+        >
+          Pasien mencabut persetujuan: hapus assessment
+        </Submit>
+      </ActionForm>
     </section>
   );
 }

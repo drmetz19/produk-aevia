@@ -107,6 +107,11 @@ export const branchRoutes: FastifyPluginAsyncZod<{ ctx: AuthCtx; storage: Storag
     { schema: { tags: ["cabang"], summary: "Tarik kembali hasil yang sudah dibagikan; pasien tidak melihatnya lagi.", params: idParam, response: { 200: staffQuickRegistrationSchema } }, preHandler: guard },
     async (req) => svc.setQuickShared(sc(req), req.params.id, false),
   );
+  app.delete(
+    "/v1/staff/quick-registrations/:id/assessment",
+    { schema: { tags: ["cabang"], summary: "Hapus assessment tamu (pasien mencabut persetujuan). Pendaftarannya tetap ada.", params: idParam, response: { 200: staffQuickRegistrationSchema, 404: errorSchema } }, preHandler: guard },
+    async (req) => svc.removeGuestAssessment(sc(req), req.params.id),
+  );
   app.get(
     "/v1/staff/patient-accounts",
     { schema: { tags: ["cabang"], summary: "Cari akun pasien klinik ini lewat email (untuk menautkan kunjungan).", querystring: patientAccountSearchQuerySchema, response: { 200: patientAccountListSchema } }, preHandler: guard },

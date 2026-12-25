@@ -90,6 +90,26 @@ describe("cabang & Form Cepat", () => {
     expect(plain.json()).toMatchObject({ result: null, emergency_message: null });
   });
 
+  it("cabut persetujuan: staf menghapus assessment tamu, pendaftaran tetap ada; klinik lain 404; diaudit sekali tanpa isi jawaban", async () => {
+    const assessment = guestQuestions.map((q) => ({ question_id: q.id, value: q.options[0]!.value }));
+    const { id } = (await post("drmetz", form({ phone: "0812 7777 0003", complaint: "Kulit kering", assessment, consent_assessment: true }), "3.3.3.4")).json();
+    const del = async (email?: string) =>
+      app.inject({ method: "DELETE", url: `/v1/staff/quick-registrations/${id}/assessment`, headers: email ? { authorization: `Bearer ${await staff(email)}` } : {} });
+    const stored = async () => (await db.rows<{ assessment: string | null }>(sql`SELECT assessment FROM quick_registrations WHERE id = ${id}`))[0]!.assessment;
+    expect((await del()).statusCode).toBe(401);
+    expect((await del("admin@demo-partner.test")).statusCode).toBe(404);
+    expect(await stored()).not.toBeNull();
+    const r = await del("admin@drmetz.test");
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ id, assessment: null, complaint: "Kulit kering", phone: "6281277770003" });
+    expect(await stored()).toBeNull();
+    expect((await del("admin@drmetz.test")).statusCode).toBe(200); // diulang: tetap aman, tanpa audit ganda
+    const logs = await db.rows<{ actor_id: string }>(sql`SELECT * FROM audit_logs WHERE entity_id = ${id} AND action = 'quick_registration.assessment_delete'`);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]!.actor_id).toBeTruthy();
+    expect(JSON.stringify(logs)).not.toContain(guestQuestions[0]!.id);
+  });
+
   it("staf hanya melihat pendaftaran kliniknya; ubah status memajukan lead CRM ke contacted", async () => {
     const lumina = await staff("admin@demo-partner.test");
     await post("demo-partner", form({ branch: "studio-utama", phone: "0813 9999 0000" }), "2.2.2.2");
