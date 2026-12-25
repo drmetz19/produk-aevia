@@ -1,6 +1,5 @@
 -- Perbaiki id 32 huruf (tanpa tanda hubung) menjadi UUID agar lolos z.uuid(): cabang dan program drmetz tidak bisa diubah, dan konsultasi tidak bisa dikirim.
--- Aman dijalankan ulang;
-baris ber-id benar tidak disentuh, rujukan pendaftaran/konsultasi/voucher ikut diperbarui.
+-- SUDAH dijalankan pemilik di produksi 24 Des 2026. Aman dijalankan ulang: baris ber-id benar tidak disentuh, rujukan pendaftaran/konsultasi/voucher ikut diperbarui.
 PRAGMA defer_foreign_keys=on;
 UPDATE clinic_branches SET id=substr(id,1,8)||'-'||substr(id,9,4)||'-4'||substr(id,14,3)||'-a'||substr(id,18,3)||'-'||substr(id,21) WHERE length(id)=32;
 UPDATE quick_registrations SET branch_id=substr(branch_id,1,8)||'-'||substr(branch_id,9,4)||'-4'||substr(branch_id,14,3)||'-a'||substr(branch_id,18,3)||'-'||substr(branch_id,21) WHERE length(branch_id)=32;
