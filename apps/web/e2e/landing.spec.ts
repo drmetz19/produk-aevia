@@ -10,6 +10,17 @@ test("/c/drmetz: nama DrMetz + powered by Aevia Konsult + CTA", async ({ page })
   await expect(page).toHaveURL(/\/c\/drmetz\/cek$/);
 });
 
+test("/c/drmetz/cek: ketukan ganda hanya menjawab satu pertanyaan", async ({ page }) => {
+  await page.goto("/c/drmetz/cek");
+  await expect(page.getByText("Pertanyaan 1 dari 13")).toBeVisible();
+  await page.locator("main section button").first().dblclick();
+  await expect(page.getByText("Pertanyaan 2 dari 13")).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByText("Pertanyaan 2 dari 13")).toBeVisible();
+  await page.locator("main section button").first().click();
+  await expect(page.getByText("Pertanyaan 3 dari 13")).toBeVisible();
+});
+
 test("/c/demo-partner: tidak ada kata AEVIA di mana pun", async ({ page }) => {
   await page.goto("/c/demo-partner");
   await expect(page.getByRole("banner").getByText("Lumina Skin Studio")).toBeVisible();

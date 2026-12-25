@@ -67,7 +67,7 @@ function Card({ r, templates }: { r: StaffQuickRegistration; templates: string[]
           </>
         )}
       </dl>
-      {r.assessment && <GuestAssessment a={r.assessment} />}
+      {r.assessment && <GuestAssessment id={r.id} a={r.assessment} />}
       <AnalysisSection r={r} templates={templates} />
       <ActionForm action={updateQuickRegistration} className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
         <>

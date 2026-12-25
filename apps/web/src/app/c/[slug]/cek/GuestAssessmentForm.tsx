@@ -7,6 +7,8 @@ import { areaLabel, type PublicBranch, type Question } from "@aevia/core";
 import { SubmitButton } from "@/components/SubmitButton";
 import { submitGuestAssessment, type GuestFormState } from "../daftar/actions";
 
+/** Jeda minimum antarjawaban: ketukan ganda tidak boleh ikut menjawab pertanyaan berikutnya yang muncul di posisi sama. */
+const TAP_GAP_MS = 400;
 const label = "block text-[13px] font-semibold text-navy";
 const primary = "inline-flex w-full items-center justify-center gap-2 rounded-md bg-action px-6 py-3.5 text-base font-semibold text-white transition active:scale-[0.98]";
 
@@ -18,6 +20,7 @@ export function GuestAssessmentForm({ slug, clinicName, questions, branches, ini
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const heading = useRef<HTMLHeadingElement>(null);
   const done = Boolean(state.done);
+  const lastTap = useRef(-Infinity);
   // Pindah langkah: fokus ke judul baru (pembaca layar & keyboard), bukan ke tombol yang sudah hilang.
   const first = useRef(true);
   useEffect(() => {
@@ -55,7 +58,9 @@ export function GuestAssessmentForm({ slug, clinicName, questions, branches, ini
                 key={o.value}
                 type="button"
                 aria-pressed={answers[q.id] === o.value}
-                onClick={() => {
+                onClick={(e) => {
+                  if (e.timeStamp - lastTap.current < TAP_GAP_MS) return;
+                  lastTap.current = e.timeStamp;
                   setAnswers({ ...answers, [q.id]: o.value });
                   setStep(step + 1);
                 }}

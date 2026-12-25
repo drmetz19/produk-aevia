@@ -73,6 +73,7 @@ pendaftar datang dari scan QR):
 - [ ] Ketuk 13 jawaban, isi nama dan nomor WhatsApp uji, centang persetujuan, klik **Lihat hasil**.
 - [ ] Terlihat **Gambaran awal kondisi Anda** dan nomor tiket. Di console → **Pendaftaran cabang**, nama uji muncul
       dengan kotak **Assessment pasien**.
+- [ ] Di kotak itu klik **Pasien mencabut persetujuan: hapus assessment**, lalu setujui. Kotaknya hilang, pendaftarannya tetap ada.
 
 ### 1c. Pendaftar muncul di console
 
