@@ -67,6 +67,13 @@ pendaftar datang dari scan QR):
 - [ ] Terlihat **"Terima kasih, ..."**, nama cabang, dan **Nomor tiket: FC-xxxxxx**. Catat nomor tiketnya.
 - [ ] Ulangi sekali untuk **Bhayangkara** dan sekali untuk **Online** (boleh pakai tautan dari tombol **Buka**).
 
+### 1b-2. Assessment tanpa login
+
+- [ ] Buka `https://aevia.biz.id/c/drmetz/cek?cabang=bhayangkara` di HP. Pertanyaan pertama langsung tampil, tanpa kode.
+- [ ] Ketuk 13 jawaban, isi nama dan nomor WhatsApp uji, centang persetujuan, klik **Lihat hasil**.
+- [ ] Terlihat **Gambaran awal kondisi Anda** dan nomor tiket. Di console → **Pendaftaran cabang**, nama uji muncul
+      dengan kotak **Assessment pasien**.
+
 ### 1c. Pendaftar muncul di console
 
 - [ ] Console → **Pendaftaran cabang**. Klik pil cabang **DrMetz Cibadak**.

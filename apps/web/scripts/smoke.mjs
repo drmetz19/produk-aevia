@@ -86,7 +86,7 @@ try {
   check(dm.includes('aria-label="program by AEVIA"') && dm.includes("data-aevia-mark"), "/c/drmetz memuat badge 'program by AEVIA' + mark logo SVG");
   check(!dm.includes("DM Serif"), "/c/drmetz tanpa font DM Serif");
   check(dm.replace(/<!-- -->/g, "").includes("Sovia adalah AI"), "/c/drmetz memuat 'Sovia adalah AI'");
-  check(dm.includes("Mulai assessment") && dm.includes("/c/drmetz/assessment"), "CTA Mulai assessment → /assessment");
+  check(dm.includes("Mulai assessment") && dm.includes("/c/drmetz/cek"), "CTA Mulai assessment → /cek");
   for (const s of ["Assessment", "Konsultasi", "Rencana personal", "Follow-up &amp; progres"])
     check(dm.includes(s), `stepper: ${s}`);
 

@@ -108,6 +108,8 @@ export async function completeAction(fd: FormData) {
   const slug = String(fd.get("slug") ?? "");
   const id = String(fd.get("assessment_id") ?? "");
   if (!SLUG_RE.test(slug) || !/^[0-9a-f-]{36}$/.test(id)) redirect("/");
+  // Centang di langkah terakhir = persetujuan cakupan "assessment" saja; cakupan lain tetap diatur di halaman Persetujuan.
+  if (fd.get("consent") === "on") await apiAuthed(slug, "/v1/me/consents", { method: "PUT", body: JSON.stringify({ scope: "assessment", granted: true }) });
   const res = await apiAuthed(slug, `/v1/assessments/${id}/complete`, { method: "POST" });
   if (!res) redirect(sessionEnded(slug));
   if (res.status === 403) {

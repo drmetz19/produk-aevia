@@ -7,7 +7,7 @@ test("/c/drmetz: nama DrMetz + powered by Aevia Konsult + CTA", async ({ page })
   await expect(page.getByText("Sovia adalah AI")).toBeVisible();
   await expect(page.getByRole("list").getByRole("heading", { name: "Follow-up & progres" })).toBeVisible();
   await page.getByRole("link", { name: /Mulai assessment/ }).click();
-  await expect(page).toHaveURL(/\/c\/drmetz\/assessment$/);
+  await expect(page).toHaveURL(/\/c\/drmetz\/cek$/);
 });
 
 test("/c/demo-partner: tidak ada kata AEVIA di mana pun", async ({ page }) => {
